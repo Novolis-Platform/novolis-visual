@@ -69,53 +69,176 @@ public static class VisualRenderingAdapter
         ArgumentNullException.ThrowIfNull(ir);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputId);
 
-        var sourcePath = ir.SourceMap.TryGetOutput(outputId, out var outputEntry)
-            ? outputEntry?.Path
-            : $"outputs/{outputId}";
-        if (!ir.Outputs.Any(output => output.Id == outputId))
-        {
-            return UnsupportedOutput(
-                "VRA410",
-                $"Visual output '{outputId}' does not exist.",
-                sourcePath,
-                outputId);
-        }
-
-        var output = ir.Outputs.First(output => output.Id == outputId);
-        if (!ir.TryGetNode(output.SourceNodeId, out var node) ||
-            node is null)
-        {
-            return UnsupportedOutput(
-                "VRA411",
-                $"Visual output '{outputId}' refers to a missing source node.",
-                sourcePath,
-                outputId);
-        }
-
-        if (output.Contract.ValueKind != VisualValueKind.Surface)
-        {
-            return UnsupportedOutput(
-                "VRA413",
-                $"Visual output '{outputId}' has contract kind '{output.Contract.ValueKind}', not Surface.",
-                sourcePath,
+        var sourcePath = ResolveOutputSourcePath(ir, outputId);
+        if (TryGetUnsupportedConstantSurface(
+                ir,
                 outputId,
-                node.Id);
-        }
-
-        if (node.ConstantValue is not SurfaceValue surface)
+                sourcePath,
+                out var failure,
+                out var surface,
+                out var node))
         {
-            return UnsupportedOutput(
-                "VRA412",
-                $"Visual output '{outputId}' is not a constant SurfaceValue.",
-                sourcePath ?? $"nodes/{node.Id}",
-                outputId,
-                node.Id);
+            return failure;
         }
 
         var lowered = RenderingMaterialAdapter.LowerSurface(
             surface,
             options,
             sourcePath ?? $"nodes/{node.Id}");
+        return MergeLoweredConstantSurface(
+            ir,
+            outputId,
+            sourcePath,
+            node,
+            lowered);
+    }
+
+    private static string? ResolveOutputSourcePath(VisualIR ir, string outputId) =>
+        ir.SourceMap.TryGetOutput(outputId, out var outputEntry)
+            ? outputEntry?.Path
+            : $"outputs/{outputId}";
+
+    private static bool TryGetUnsupportedConstantSurface(
+        VisualIR ir,
+        string outputId,
+        string? sourcePath,
+        out RenderingMaterialResult failure,
+        out SurfaceValue surface,
+        out VisualIRNode node)
+    {
+        if (TryGetMissingOutputFailure(ir, outputId, sourcePath, out failure))
+        {
+            surface = null!;
+            node = null!;
+            return true;
+        }
+
+        var output = ir.Outputs.First(candidate => candidate.Id == outputId);
+        if (TryGetMissingNodeFailure(
+                ir,
+                output,
+                outputId,
+                sourcePath,
+                out failure,
+                out node))
+        {
+            surface = null!;
+            return true;
+        }
+
+        if (TryGetNonSurfaceFailure(output, outputId, sourcePath, node, out failure))
+        {
+            surface = null!;
+            return true;
+        }
+
+        if (TryGetNonConstantSurfaceFailure(outputId, sourcePath, node, out failure, out surface))
+        {
+            return true;
+        }
+
+        failure = null!;
+        return false;
+    }
+
+    private static bool TryGetMissingOutputFailure(
+        VisualIR ir,
+        string outputId,
+        string? sourcePath,
+        out RenderingMaterialResult failure)
+    {
+        if (ir.Outputs.Any(output => output.Id == outputId))
+        {
+            failure = null!;
+            return false;
+        }
+
+        failure = UnsupportedOutput(
+            "VRA410",
+            $"Visual output '{outputId}' does not exist.",
+            sourcePath,
+            outputId);
+        return true;
+    }
+
+    private static bool TryGetMissingNodeFailure(
+        VisualIR ir,
+        VisualIROutput output,
+        string outputId,
+        string? sourcePath,
+        out RenderingMaterialResult failure,
+        out VisualIRNode node)
+    {
+        if (ir.TryGetNode(output.SourceNodeId, out var resolvedNode) &&
+            resolvedNode is not null)
+        {
+            failure = null!;
+            node = resolvedNode;
+            return false;
+        }
+
+        failure = UnsupportedOutput(
+            "VRA411",
+            $"Visual output '{outputId}' refers to a missing source node.",
+            sourcePath,
+            outputId);
+        node = null!;
+        return true;
+    }
+
+    private static bool TryGetNonSurfaceFailure(
+        VisualIROutput output,
+        string outputId,
+        string? sourcePath,
+        VisualIRNode node,
+        out RenderingMaterialResult failure)
+    {
+        if (output.Contract.ValueKind == VisualValueKind.Surface)
+        {
+            failure = null!;
+            return false;
+        }
+
+        failure = UnsupportedOutput(
+            "VRA413",
+            $"Visual output '{outputId}' has contract kind '{output.Contract.ValueKind}', not Surface.",
+            sourcePath,
+            outputId,
+            node.Id);
+        return true;
+    }
+
+    private static bool TryGetNonConstantSurfaceFailure(
+        string outputId,
+        string? sourcePath,
+        VisualIRNode node,
+        out RenderingMaterialResult failure,
+        out SurfaceValue surface)
+    {
+        if (node.ConstantValue is SurfaceValue resolvedSurface)
+        {
+            failure = null!;
+            surface = resolvedSurface;
+            return false;
+        }
+
+        failure = UnsupportedOutput(
+            "VRA412",
+            $"Visual output '{outputId}' is not a constant SurfaceValue.",
+            sourcePath ?? $"nodes/{node.Id}",
+            outputId,
+            node.Id);
+        surface = null!;
+        return true;
+    }
+
+    private static RenderingMaterialResult MergeLoweredConstantSurface(
+        VisualIR ir,
+        string outputId,
+        string? sourcePath,
+        VisualIRNode node,
+        RenderingMaterialResult lowered)
+    {
         var contextualDiagnostics = lowered.Diagnostics
             .Select(diagnostic =>
                 diagnostic with
@@ -131,6 +254,29 @@ public static class VisualRenderingAdapter
             node.Id,
             contextualDiagnostics);
 
+        var capabilities = MergeCapabilities(lowered, ir);
+        var status = AggregateStatus(
+            lowered.Status,
+            ir.Capabilities.Results.Select(result => result.Status));
+        var fingerprint = RenderingAdapterFingerprint.CreateCacheKey(
+            "visual-surface",
+            lowered.Fingerprint,
+            ir.SemanticFingerprint,
+            outputId);
+        return new RenderingMaterialResult(
+            lowered.Material,
+            lowered.EvaluatedSurface,
+            status,
+            contextualDiagnostics,
+            capabilities.Build(),
+            lowered.Fingerprint,
+            fingerprint);
+    }
+
+    private static RenderingAdapterCapabilityBuilder MergeCapabilities(
+        RenderingMaterialResult lowered,
+        VisualIR ir)
+    {
         var capabilities = new RenderingAdapterCapabilityBuilder();
         foreach (var capability in lowered.Capabilities.Results)
         {
@@ -150,22 +296,7 @@ public static class VisualRenderingAdapter
                 capability.Required);
         }
 
-        var status = AggregateStatus(
-            lowered.Status,
-            ir.Capabilities.Results.Select(result => result.Status));
-        var fingerprint = RenderingAdapterFingerprint.CreateCacheKey(
-            "visual-surface",
-            lowered.Fingerprint,
-            ir.SemanticFingerprint,
-            outputId);
-        return new RenderingMaterialResult(
-            lowered.Material,
-            lowered.EvaluatedSurface,
-            status,
-            contextualDiagnostics,
-            capabilities.Build(),
-            lowered.Fingerprint,
-            fingerprint);
+        return capabilities;
     }
 
     private static RenderingMaterialResult UnsupportedOutput(

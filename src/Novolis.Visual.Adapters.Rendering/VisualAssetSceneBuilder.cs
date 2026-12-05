@@ -119,7 +119,7 @@ internal sealed class VisualAssetSceneBuilder
 
     private void AddGeometrySpec(
         AssetComponent component,
-        GeometrySpec spec,
+        AssetGeometrySpec spec,
         AssetGeometryDefinition geometry,
         IMaterial material)
     {

@@ -68,7 +68,8 @@ internal sealed class VisualSceneFeatureCollector
     private void CollectLight(LightValue light, string? sourcePath)
     {
         Lights.Add(ToLight(light));
-        if (light.LightKind is LightKind.Spot or LightKind.Area)
+        if (light.LightKind is Novolis.Visual.Definitions.LightKind.Spot or
+            Novolis.Visual.Definitions.LightKind.Area)
         {
             Diagnostics.Add(
                 new VisualRenderingDiagnostic(
@@ -120,9 +121,9 @@ internal sealed class VisualSceneFeatureCollector
 
     private static LightDefinition ToLight(LightValue value) =>
         new(
-            value.LightKind == LightKind.Directional
-                ? Novolis.Rendering.Scene.LightKind.Directional
-                : Novolis.Rendering.Scene.LightKind.Point,
+            value.LightKind == Novolis.Visual.Definitions.LightKind.Directional
+                ? global::Novolis.Rendering.Scene.LightKind.Directional
+                : global::Novolis.Rendering.Scene.LightKind.Point,
             new Vector3(
                 (float)value.Transform.Translation.Components[0],
                 (float)value.Transform.Translation.Components[1],

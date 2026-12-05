@@ -83,7 +83,7 @@ public static class VisualAssetSceneAdapter
             $"{asset.AssetId}.{component.Id}.fallback",
             AssetGeometryPrimitive.Box);
 
-    internal static IEnumerable<GeometrySpec> ExpandGeometry(
+    internal static IEnumerable<AssetGeometrySpec> ExpandGeometry(
         AssetRecipe asset,
         AssetInstance? instance,
         AssetComponent component,
@@ -138,7 +138,7 @@ public static class VisualAssetSceneAdapter
             count);
     }
 
-    private static IEnumerable<GeometrySpec> BuildRepeatedGeometrySpecs(
+    private static IEnumerable<AssetGeometrySpec> BuildRepeatedGeometrySpecs(
         AssetGeometryDefinition geometry,
         AssetComponent component,
         Vector3 size,
@@ -148,12 +148,12 @@ public static class VisualAssetSceneAdapter
         int count)
     {
         var primitive = ToModelingPrimitive(geometry.Primitive);
-        var specs = new List<GeometrySpec>();
+        var specs = new List<AssetGeometrySpec>();
         for (var index = 0; index < count; index++)
         {
             var repeated = RepeatTransform(position, rotation, repeat, index, count);
             specs.Add(
-                new GeometrySpec(
+                new AssetGeometrySpec(
                     $"{geometry.GeometryId}-{index:D3}",
                     component.Name,
                     primitive,
@@ -165,7 +165,7 @@ public static class VisualAssetSceneAdapter
         return specs;
     }
 
-    private static IEnumerable<GeometrySpec> ExpandText(
+    private static IEnumerable<AssetGeometrySpec> ExpandText(
         AssetComponent component,
         string text,
         Vector3 size,
@@ -179,35 +179,19 @@ public static class VisualAssetSceneAdapter
         var start = -global::System.Math.Max(0, text.Length - 1) *
                     advance *
                     0.5f;
-        var specs = new List<GeometrySpec>();
+        var specs = new List<AssetGeometrySpec>();
         for (var characterIndex = 0; characterIndex < text.Length; characterIndex++)
         {
-            var glyph = Glyph(text[characterIndex]);
-            for (var row = 0; row < glyph.Length; row++)
-            {
-                for (var column = 0; column < glyph[row].Length; column++)
-                {
-                    if (glyph[row][column] != '#')
-                    {
-                        continue;
-                    }
-
-                    specs.Add(
-                        new GeometrySpec(
-                            $"text-{characterIndex:D3}-{row:D2}-{column:D2}",
-                            component.Name,
-                            MeshPrimitiveKind.Box,
-                            new Vector3(cell, cell, depth),
-                            new Vector3(
-                                start +
-                                characterIndex * advance +
-                                column * cell,
-                                position.Y +
-                                (3f - row) * cell,
-                                position.Z),
-                            Vector3.Zero));
-                }
-            }
+            AppendGlyphSpecs(
+                specs,
+                component,
+                text[characterIndex],
+                characterIndex,
+                cell,
+                depth,
+                advance,
+                start,
+                position);
         }
 
         if (specs.Count == 0)
@@ -221,6 +205,70 @@ public static class VisualAssetSceneAdapter
         }
 
         return specs;
+    }
+
+    private static void AppendGlyphSpecs(
+        List<AssetGeometrySpec> specs,
+        AssetComponent component,
+        char character,
+        int characterIndex,
+        float cell,
+        float depth,
+        float advance,
+        float start,
+        Vector3 position)
+    {
+        var glyph = Glyph(character);
+        for (var row = 0; row < glyph.Length; row++)
+        {
+            AppendGlyphRow(
+                specs,
+                component,
+                glyph[row],
+                characterIndex,
+                row,
+                cell,
+                depth,
+                advance,
+                start,
+                position);
+        }
+    }
+
+    private static void AppendGlyphRow(
+        List<AssetGeometrySpec> specs,
+        AssetComponent component,
+        string rowPattern,
+        int characterIndex,
+        int row,
+        float cell,
+        float depth,
+        float advance,
+        float start,
+        Vector3 position)
+    {
+        for (var column = 0; column < rowPattern.Length; column++)
+        {
+            if (rowPattern[column] != '#')
+            {
+                continue;
+            }
+
+            specs.Add(
+                new AssetGeometrySpec(
+                    $"text-{characterIndex:D3}-{row:D2}-{column:D2}",
+                    component.Name,
+                    MeshPrimitiveKind.Box,
+                    new Vector3(cell, cell, depth),
+                    new Vector3(
+                        start +
+                        characterIndex * advance +
+                        column * cell,
+                        position.Y +
+                        (3f - row) * cell,
+                        position.Z),
+                    Vector3.Zero));
+        }
     }
 
     private static string[] Glyph(char value) =>
@@ -441,7 +489,7 @@ public static class VisualAssetSceneAdapter
             : (minimum, maximum);
     }
 
-    private static IReadOnlyList<LightDefinition> DefaultLights() =>
+    internal static IReadOnlyList<LightDefinition> DefaultLights() =>
     [
         new(
             Novolis.Rendering.Scene.LightKind.Directional,
@@ -460,7 +508,7 @@ public static class VisualAssetSceneAdapter
             45f),
     ];
 
-    private static VisualCapabilityStatus AggregateStatus(
+    internal static VisualCapabilityStatus AggregateStatus(
         VisualCapabilityStatus conversionStatus,
         IEnumerable<VisualRenderingDiagnostic> diagnostics)
     {
@@ -474,11 +522,4 @@ public static class VisualAssetSceneAdapter
         return conversionStatus;
     }
 
-    private sealed record GeometrySpec(
-        string Suffix,
-        string Name,
-        MeshPrimitiveKind Primitive,
-        Vector3 Size,
-        Vector3 Position,
-        Vector3 Rotation);
 }

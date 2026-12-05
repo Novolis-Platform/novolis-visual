@@ -6,6 +6,10 @@
     "Novolis.Visual.Compile": {
       "description": "VisualIR binding, validation, optimization, capability negotiation, and fingerprints."
     },
+    "Novolis.AssetStudio.Authoring": {
+      "path": "src/Novolis.AssetStudio.Authoring",
+      "description": "AssetStudio product authoring session and document implementation"
+    },
     "Novolis.Visual.Evaluation": {
       "description": "Deterministic CPU reference evaluation and source tracing."
     },

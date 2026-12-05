@@ -9,6 +9,7 @@
     <Project Path="src/Novolis.Visual.Evaluation/Novolis.Visual.Evaluation.csproj" />
     <Project Path="src/Novolis.Visual.Baking/Novolis.Visual.Baking.csproj" />
     <Project Path="src/Novolis.Visual.CodeGen/Novolis.Visual.CodeGen.csproj" />
+    <Project Path="src/Novolis.AssetStudio.Authoring/Novolis.AssetStudio.Authoring.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Novolis.Visual.Definitions.Unit/Novolis.Visual.Definitions.Unit.csproj" />

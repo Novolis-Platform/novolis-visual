@@ -690,152 +690,21 @@ public sealed class VisualPresetCatalog
         double absorption = 0,
         double clearcoat = 0,
         IEnumerable<Exposed>? exposed = null,
-        IEnumerable<string>? tags = null)
-    {
-        var registry = VisualNodeRegistry.CreateDefault();
-        var nodes = new List<VisualNode>();
-        var connections = new List<VisualConnection>();
-        var constants = new Dictionary<string, NodePort>(
-            StringComparer.Ordinal);
-        var parameters = new List<MaterialParameterDefinition>();
-        var nextNode = 1;
-        var nextConnection = 1;
-
-        NodePort AddColor(string key, ColorValue value) =>
-            AddConstant(
-                key,
-                VisualBuiltInNodeTypes.ConstantColor,
-                value);
-        NodePort AddScalar(string key, double value) =>
-            AddConstant(
-                key,
-                VisualBuiltInNodeTypes.ConstantScalar,
-                new ScalarValue(value));
-
-        NodePort AddConstant(
-            string key,
-            string typeId,
-            VisualValue value)
-        {
-            var nodeId = NodeId.Parse(
-                $"100000000000000000000000{nextNode++:D8}");
-            var descriptor = GetDescriptor(registry, typeId);
-            var output = descriptor.Ports.Single(
-                port => port.Direction == PortDirection.Output);
-            nodes.Add(
-                VisualNode.Create(
-                    nodeId,
-                    typeId,
-                    descriptor.Version,
-                    [new KeyValuePair<string, VisualValue>("value", value)]));
-            var port = new NodePort(
-                new VisualPortReference(nodeId, output.Id),
-                output.Contract,
-                nodeId);
-            constants.Add(key, port);
-            return port;
-        }
-
-        var basePort = AddColor("baseColor", baseColor);
-        var metallicPort = AddScalar("metallic", metallic);
-        var roughnessPort = AddScalar("roughness", roughness);
-        var emissionColorPort = AddColor("emissionColor", emissionColor);
-        var emissionStrengthPort = AddScalar(
-            "emissionStrength",
-            emissionStrength);
-        var transmissionPort = AddScalar("transmission", transmission);
-        var iorPort = AddScalar("ior", ior);
-        var absorptionPort = AddScalar("absorption", absorption);
-        var clearcoatPort = AddScalar("clearcoat", clearcoat);
-        var outputId = NodeId.Parse(
-            $"100000000000000000000000{999:D8}");
-        var outputDescriptor = GetDescriptor(
-            registry,
-            VisualBuiltInNodeTypes.MaterialOutput);
-        nodes.Add(
-            VisualNode.Create(
-                outputId,
-                VisualBuiltInNodeTypes.MaterialOutput,
-                outputDescriptor.Version));
-
-        Connect(basePort, "baseColor");
-        Connect(metallicPort, "metallic");
-        Connect(roughnessPort, "roughness");
-        Connect(emissionColorPort, "emissionColor");
-        Connect(emissionStrengthPort, "emissionStrength");
-        Connect(transmissionPort, "transmission");
-        Connect(iorPort, "ior");
-        Connect(absorptionPort, "absorption");
-        Connect(clearcoatPort, "clearcoat");
-
-        foreach (var item in exposed ?? [])
-        {
-            if (!constants.TryGetValue(item.TargetKey, out var target))
-            {
-                throw new InvalidOperationException(
-                    $"Material target '{item.TargetKey}' is not present.");
-            }
-
-            parameters.Add(
-                new MaterialParameterDefinition(
-                    item.Id,
-                    item.Name,
-                    target.Contract,
-                    item.Value,
-                    new VisualParameterEditorMetadata(
-                        item.Control,
-                        item.Name,
-                        item.Group,
-                        minimum: item.Minimum,
-                        maximum: item.Maximum,
-                        step: item.Step),
-                    target: new MaterialParameterTarget(
-                        target.NodeId,
-                        "value")));
-        }
-
-        var materialContract = outputDescriptor.Ports.Single(
-            port => port.Id == new PortId("material")).Contract;
-        var output = new VisualOutput(
-            "material",
-            "Material",
-            new VisualPortReference(outputId, new PortId("material")),
-            materialContract);
-        var recipe = new VisualRecipe(
-            id + ".graph",
-            nodes,
-            connections,
-            outputs: [output]);
-        return new MaterialGraph(
+        IEnumerable<string>? tags = null) =>
+        PresetMaterialGraphBuilder.Build(
             id,
             name,
-            recipe,
-            [
-                new MaterialChannelBinding(
-                    MaterialChannel.Material,
-                    output.Source,
-                    materialContract),
-            ],
-            parameters,
-            [new MaterialLayer("surface", "Surface", 0)],
+            baseColor,
+            roughness,
+            metallic,
+            emissionColor,
+            emissionStrength,
+            transmission,
+            ior,
+            absorption,
+            clearcoat,
+            exposed,
             tags);
-
-        void Connect(NodePort source, string targetPort)
-        {
-            var target = outputDescriptor.Ports.Single(
-                port => port.Id == new PortId(targetPort));
-            connections.Add(
-                new VisualConnection(
-                    ConnectionId.Parse(
-                        $"200000000000000000000000{nextConnection++:D8}"),
-                    source.Reference,
-                    new VisualPortReference(
-                        outputId,
-                        target.Id),
-                    source.Contract,
-                    target.Contract));
-        }
-    }
 
     private static AssetRecipe CreateAsset(
         string id,
@@ -844,123 +713,30 @@ public sealed class VisualPresetCatalog
         IReadOnlyList<AssetMaterialSlot> slots,
         IReadOnlyList<AssetParameterDefinition> parameters,
         IEnumerable<string>? tags = null,
-        IReadOnlyList<AssetFeature>? features = null)
-    {
-        var registry = VisualNodeRegistry.CreateDefault();
-        var nodes = new List<VisualNode>();
-        var outputs = new List<VisualOutput>();
-        var components = new List<AssetComponent>();
-        var nextNode = 1;
-        foreach (var part in parts)
-        {
-            var nodeId = NodeId.Parse(
-                $"300000000000000000000000{nextNode++:D8}");
-            var descriptor = GetDescriptor(
-                registry,
-                VisualBuiltInNodeTypes.ConstantGeometry);
-            var output = descriptor.Ports.Single(
-                port => port.Direction == PortDirection.Output);
-            nodes.Add(
-                VisualNode.Create(
-                    nodeId,
-                    VisualBuiltInNodeTypes.ConstantGeometry,
-                    descriptor.Version,
-                    [
-                        new KeyValuePair<string, VisualValue>(
-                            "value",
-                            new GeometryValue(
-                                part.GeometryId,
-                                GeometryKind.Mesh,
-                                CoordinateSpace.Object,
-                                VisualUnit.Meters)),
-                    ]));
-            var source = new VisualPortReference(nodeId, output.Id);
-            outputs.Add(
-                new VisualOutput(
-                    part.Id,
-                    part.Name,
-                    source,
-                    output.Contract));
-            components.Add(
-                new AssetComponent(
-                    part.Id,
-                    part.Name,
-                    AssetComponentKind.Geometry,
-                    source,
-                    geometry: part.Geometry));
-            components.Add(
-                new AssetComponent(
-                    part.Id + ".material",
-                    part.Name + " material",
-                    AssetComponentKind.MaterialBinding,
-                    source,
-                    part.MaterialSlotId));
-        }
-
-        foreach (var feature in features ?? [])
-        {
-            var source = components
-                .FirstOrDefault(
-                    component => component.Id == feature.PartId)
-                ?.Source
-                ?? throw new InvalidOperationException(
-                    $"Asset feature '{feature.Id}' references unknown part '{feature.PartId}'.");
-            components.Add(
-                new AssetComponent(
-                    feature.Id,
-                    feature.Name,
-                    feature.Kind,
-                    source));
-        }
-
-        var graph = new VisualRecipe(
-            id + ".graph",
-            nodes,
-            parameters: parameters.Select(
-                parameter => new VisualParameter(
-                    parameter.Id,
-                    parameter.Name,
-                    parameter.Contract,
-                    parameter.DefaultValue)),
-            outputs: outputs);
-        return new AssetRecipe(
+        IReadOnlyList<AssetFeature>? features = null) =>
+        PresetAssetRecipeBuilder.Build(
             id,
             name,
-            graph,
-            components,
+            parts,
             slots,
             parameters,
-            tags);
-    }
+            tags,
+            features);
 
-    private static VisualNodeDescriptor GetDescriptor(
-        VisualNodeRegistry registry,
-        string typeId) =>
-        registry.TryGetDescriptor(typeId, out var descriptor) &&
-        descriptor is not null
-            ? descriptor
-            : throw new InvalidOperationException(
-                $"Node '{typeId}' is not registered.");
-
-    private sealed record NodePort(
-        VisualPortReference Reference,
-        VisualTypeContract Contract,
-        NodeId NodeId);
-
-    private sealed record AssetPart(
+    internal sealed record AssetPart(
         string Id,
         string Name,
         string GeometryId,
         string MaterialSlotId,
         AssetGeometryDefinition Geometry);
 
-    private sealed record AssetFeature(
+    internal sealed record AssetFeature(
         string Id,
         string Name,
         AssetComponentKind Kind,
         string PartId);
 
-    private sealed record Exposed(
+    internal sealed record Exposed(
         string Id,
         string Name,
         string Group,

@@ -70,20 +70,7 @@ public static class VisualCompiler
         }
 
         var diagnostics = bound.Diagnostics.ToList();
-        var nodes = bound.Nodes.ToList();
-        var byId = nodes.ToDictionary(node => node.Id);
-
-        for (var index = 0; index < nodes.Count; index++)
-        {
-            var node = nodes[index];
-            if (!TryFold(node, byId, out var folded))
-            {
-                continue;
-            }
-
-            nodes[index] = folded;
-            byId[node.Id] = folded;
-        }
+        var nodes = FoldConstantNodes(bound.Nodes);
 
         return new VisualIR(
             bound.RecipeId,
@@ -130,49 +117,143 @@ public static class VisualCompiler
     {
         var diagnostics = options.Registry.Validate(recipe).Diagnostics.ToList();
         var capabilities = NegotiateCapabilities(recipe, options, diagnostics);
+        var irNodes = BindRecipeGraph(recipe, options, diagnostics);
+        var compileArtifacts = CreateCompileArtifacts(recipe, options, irNodes, diagnostics);
+
+        return FinalizeBuild(
+            recipe,
+            compileArtifacts.OrderedNodes,
+            compileArtifacts.Outputs,
+            diagnostics,
+            compileArtifacts.SourceMap,
+            capabilities,
+            options,
+            optimize);
+    }
+
+    private static Dictionary<NodeId, VisualIRNode> BindRecipeGraph(
+        VisualRecipe recipe,
+        VisualCompileOptions options,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
         var nodesById = recipe.Nodes.ToDictionary(node => node.Id);
-        var descriptorById = recipe.Nodes.ToDictionary(
+        var descriptorById = BuildDescriptorLookup(recipe, options);
+        var irNodes = CreateInitialIrNodes(recipe, descriptorById, diagnostics);
+        BindConnections(recipe.Connections, irNodes, diagnostics);
+        ReportMissingRequiredInputs(recipe.Nodes, descriptorById, irNodes, diagnostics);
+        DetectCycles(recipe, nodesById.Keys, diagnostics);
+        return irNodes;
+    }
+
+    private static (List<VisualIRNode> OrderedNodes, VisualIROutput[] Outputs, VisualSourceMap SourceMap)
+        CreateCompileArtifacts(
+            VisualRecipe recipe,
+            VisualCompileOptions options,
+            IReadOnlyDictionary<NodeId, VisualIRNode> irNodes,
+            ICollection<VisualDiagnostic> diagnostics)
+    {
+        var selectedOutputs = SelectOutputs(recipe, options, diagnostics);
+        var live = DetermineLiveNodes(
+            recipe,
+            selectedOutputs,
+            options.EliminateDeadNodes);
+        var orderedNodes = OrderIrNodes(live, recipe.Connections, irNodes);
+        var outputs = MapIrOutputs(selectedOutputs);
+        var sourceMap = CreateSourceMap(orderedNodes, outputs);
+        return (orderedNodes, outputs, sourceMap);
+    }
+
+    private static VisualIR FinalizeBuild(
+        VisualRecipe recipe,
+        List<VisualIRNode> orderedNodes,
+        VisualIROutput[] outputs,
+        List<VisualDiagnostic> diagnostics,
+        VisualSourceMap sourceMap,
+        VisualCapabilityReport capabilities,
+        VisualCompileOptions options,
+        bool optimize)
+    {
+        var result = new VisualIR(
+            recipe.RecipeId,
+            recipe.SchemaVersion,
+            recipe.SeedPolicy,
+            orderedNodes,
+            outputs,
+            diagnostics,
+            sourceMap,
+            capabilities);
+
+        return optimize ? Normalize(result, options) : result;
+    }
+
+    private static Dictionary<NodeId, VisualNodeDescriptor?> BuildDescriptorLookup(
+        VisualRecipe recipe,
+        VisualCompileOptions options) =>
+        recipe.Nodes.ToDictionary(
             node => node.Id,
             node => options.Registry.TryGetDescriptor(node.TypeId, out var descriptor)
                 ? descriptor
                 : null);
-        var operations = new Dictionary<NodeId, string>();
-        var irNodes = new Dictionary<NodeId, VisualIRNode>();
 
+    private static Dictionary<NodeId, VisualIRNode> CreateInitialIrNodes(
+        VisualRecipe recipe,
+        IReadOnlyDictionary<NodeId, VisualNodeDescriptor?> descriptorById,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        var irNodes = new Dictionary<NodeId, VisualIRNode>();
         foreach (var node in recipe.Nodes)
         {
-            var descriptor = descriptorById[node.Id];
-            var operation = GetOperation(node.TypeId);
-            operations[node.Id] = operation;
-            var contract = FindOutputContract(node, descriptor, recipe.Connections);
-            var constant = ResolveConstant(node, descriptor, operation);
-
-            try
-            {
-                irNodes[node.Id] = new VisualIRNode(
-                    node.Id,
-                    node.TypeId,
-                    operation,
-                    contract,
-                    constantValue: constant);
-            }
-            catch (ArgumentException)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS110",
-                    $"Constant value for node '{node.Id}' does not satisfy its output contract.",
-                    node.Id));
-                irNodes[node.Id] = new VisualIRNode(
-                    node.Id,
-                    node.TypeId,
-                    operation,
-                    contract);
-            }
+            irNodes[node.Id] = CreateIrNode(
+                node,
+                descriptorById[node.Id],
+                recipe.Connections,
+                diagnostics);
         }
 
+        return irNodes;
+    }
+
+    private static VisualIRNode CreateIrNode(
+        VisualNode node,
+        VisualNodeDescriptor? descriptor,
+        IEnumerable<VisualConnection> connections,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        var operation = GetOperation(node.TypeId);
+        var contract = FindOutputContract(node, descriptor, connections);
+        var constant = ResolveConstant(node, descriptor, operation);
+
+        try
+        {
+            return new VisualIRNode(
+                node.Id,
+                node.TypeId,
+                operation,
+                contract,
+                constantValue: constant);
+        }
+        catch (ArgumentException)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS110",
+                $"Constant value for node '{node.Id}' does not satisfy its output contract.",
+                node.Id));
+            return new VisualIRNode(
+                node.Id,
+                node.TypeId,
+                operation,
+                contract);
+        }
+    }
+
+    private static void BindConnections(
+        IEnumerable<VisualConnection> connections,
+        Dictionary<NodeId, VisualIRNode> irNodes,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
         var boundInputPorts = new HashSet<(NodeId NodeId, string PortId)>();
-        foreach (var connection in recipe.Connections)
+        foreach (var connection in connections)
         {
             if (!irNodes.TryGetValue(connection.Target.NodeId, out var target) ||
                 !irNodes.ContainsKey(connection.Source.NodeId))
@@ -207,8 +288,15 @@ public static class VisualCompiler
                 inputs,
                 target.ConstantValue);
         }
+    }
 
-        foreach (var node in recipe.Nodes)
+    private static void ReportMissingRequiredInputs(
+        IEnumerable<VisualNode> nodes,
+        IReadOnlyDictionary<NodeId, VisualNodeDescriptor?> descriptorById,
+        IReadOnlyDictionary<NodeId, VisualIRNode> irNodes,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        foreach (var node in nodes)
         {
             if (!descriptorById.TryGetValue(node.Id, out var descriptor) ||
                 descriptor is null ||
@@ -230,9 +318,13 @@ public static class VisualCompiler
                     node.Id));
             }
         }
+    }
 
-        DetectCycles(recipe, nodesById.Keys, diagnostics);
-
+    private static VisualOutput[] SelectOutputs(
+        VisualRecipe recipe,
+        VisualCompileOptions options,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
         var selectedOutputs = recipe.Outputs
             .Where(output =>
                 options.SelectedOutputIds.Count == 0 ||
@@ -250,20 +342,23 @@ public static class VisualCompiler
             }
         }
 
-        var live = DetermineLiveNodes(
-            recipe,
-            selectedOutputs,
-            options.EliminateDeadNodes);
-        var orderedIds = TopologicalOrder(
-            live,
-            recipe.Connections,
-            irNodes.Keys);
-        var orderedNodes = orderedIds
+        return selectedOutputs;
+    }
+
+    private static List<VisualIRNode> OrderIrNodes(
+        IReadOnlySet<NodeId> live,
+        IEnumerable<VisualConnection> connections,
+        IReadOnlyDictionary<NodeId, VisualIRNode> irNodes)
+    {
+        var orderedIds = TopologicalOrder(live, connections, irNodes.Keys);
+        return orderedIds
             .Where(irNodes.ContainsKey)
             .Select(id => irNodes[id])
             .ToList();
+    }
 
-        var outputs = selectedOutputs
+    private static VisualIROutput[] MapIrOutputs(IReadOnlyList<VisualOutput> selectedOutputs) =>
+        selectedOutputs
             .Select(output =>
                 new VisualIROutput(
                     output.Id,
@@ -273,7 +368,11 @@ public static class VisualCompiler
                     output.Contract,
                     output.Required))
             .ToArray();
-        var sourceMap = new VisualSourceMap(
+
+    private static VisualSourceMap CreateSourceMap(
+        IReadOnlyList<VisualIRNode> orderedNodes,
+        IReadOnlyList<VisualIROutput> outputs) =>
+        new(
             orderedNodes
                 .Select(node =>
                     new VisualSourceMapEntry(
@@ -286,19 +385,6 @@ public static class VisualCompiler
                             $"outputs/{output.Id}",
                             outputId: output.Id,
                             portId: output.SourcePort.Value))));
-
-        var result = new VisualIR(
-            recipe.RecipeId,
-            recipe.SchemaVersion,
-            recipe.SeedPolicy,
-            orderedNodes,
-            outputs,
-            diagnostics,
-            sourceMap,
-            capabilities);
-
-        return optimize ? Normalize(result, options) : result;
-    }
 
     private static VisualCapabilityReport NegotiateCapabilities(
         VisualRecipe recipe,
@@ -447,6 +533,56 @@ public static class VisualCompiler
         return normalized;
     }
 
+    private static List<VisualIRNode> FoldConstantNodes(IReadOnlyList<VisualIRNode> boundNodes)
+    {
+        var nodes = boundNodes.ToList();
+        var byId = nodes.ToDictionary(node => node.Id);
+
+        for (var index = 0; index < nodes.Count; index++)
+        {
+            TryReplaceFoldedNode(nodes, byId, index);
+        }
+
+        return nodes;
+    }
+
+    private static void TryReplaceFoldedNode(
+        List<VisualIRNode> nodes,
+        Dictionary<NodeId, VisualIRNode> byId,
+        int index)
+    {
+        var node = nodes[index];
+        if (!TryFold(node, byId, out var folded))
+        {
+            return;
+        }
+
+        ReplaceFoldedNodeEntry(nodes, byId, index, node.Id, folded);
+    }
+
+    private static void ReplaceFoldedNodeEntry(
+        List<VisualIRNode> nodes,
+        Dictionary<NodeId, VisualIRNode> byId,
+        int index,
+        NodeId nodeId,
+        VisualIRNode folded)
+    {
+        UpdateFoldedNode(nodes, index, folded);
+        UpdateFoldedLookup(byId, nodeId, folded);
+    }
+
+    private static void UpdateFoldedNode(
+        List<VisualIRNode> nodes,
+        int index,
+        VisualIRNode folded) =>
+        nodes[index] = folded;
+
+    private static void UpdateFoldedLookup(
+        Dictionary<NodeId, VisualIRNode> byId,
+        NodeId nodeId,
+        VisualIRNode folded) =>
+        byId[nodeId] = folded;
+
     private static bool TryFold(
         VisualIRNode node,
         IReadOnlyDictionary<NodeId, VisualIRNode> byId,
@@ -533,6 +669,40 @@ public static class VisualCompiler
         IEnumerable<VisualConnection> connections,
         IEnumerable<NodeId> allIds)
     {
+        var graph = BuildDirectedGraph(included, connections);
+        var result = DrainTopologicalNodes(graph.Indegree, graph.Outgoing);
+        result.AddRange(
+            allIds
+                .Where(included.Contains)
+                .Except(result)
+                .OrderBy(id => id));
+        return result;
+    }
+
+    private static void DetectCycles(
+        VisualRecipe recipe,
+        IEnumerable<NodeId> nodeIds,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        var ids = nodeIds.ToHashSet();
+        var graph = BuildDirectedGraph(ids, recipe.Connections);
+        var visited = DrainTopologicalNodes(graph.Indegree, graph.Outgoing).ToHashSet();
+
+        foreach (var cycleNode in ids.Except(visited).OrderBy(id => id))
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS120",
+                "The visual graph contains a cycle.",
+                cycleNode));
+        }
+    }
+
+    private static (Dictionary<NodeId, int> Indegree, Dictionary<NodeId, List<NodeId>> Outgoing)
+        BuildDirectedGraph(
+            IReadOnlySet<NodeId> included,
+            IEnumerable<VisualConnection> connections)
+    {
         var indegree = included.ToDictionary(id => id, _ => 0);
         var outgoing = included.ToDictionary(id => id, _ => new List<NodeId>());
 
@@ -548,11 +718,18 @@ public static class VisualCompiler
             indegree[connection.Target.NodeId]++;
         }
 
+        return (indegree, outgoing);
+    }
+
+    private static List<NodeId> DrainTopologicalNodes(
+        Dictionary<NodeId, int> indegree,
+        Dictionary<NodeId, List<NodeId>> outgoing)
+    {
         var remaining = new SortedSet<NodeId>(
             indegree
                 .Where(pair => pair.Value == 0)
                 .Select(pair => pair.Key));
-        var result = new List<NodeId>(included.Count);
+        var result = new List<NodeId>(indegree.Count);
         while (remaining.Count > 0)
         {
             var current = remaining.Min;
@@ -569,62 +746,7 @@ public static class VisualCompiler
             }
         }
 
-        result.AddRange(
-            allIds
-                .Where(included.Contains)
-                .Except(result)
-                .OrderBy(id => id));
         return result;
-    }
-
-    private static void DetectCycles(
-        VisualRecipe recipe,
-        IEnumerable<NodeId> nodeIds,
-        ICollection<VisualDiagnostic> diagnostics)
-    {
-        var ids = nodeIds.ToHashSet();
-        var indegree = ids.ToDictionary(id => id, _ => 0);
-        var outgoing = ids.ToDictionary(id => id, _ => new List<NodeId>());
-        foreach (var connection in recipe.Connections)
-        {
-            if (!ids.Contains(connection.Source.NodeId) ||
-                !ids.Contains(connection.Target.NodeId))
-            {
-                continue;
-            }
-
-            outgoing[connection.Source.NodeId].Add(connection.Target.NodeId);
-            indegree[connection.Target.NodeId]++;
-        }
-
-        var queue = new SortedSet<NodeId>(
-            indegree
-                .Where(pair => pair.Value == 0)
-                .Select(pair => pair.Key));
-        var visited = new HashSet<NodeId>();
-        while (queue.Count > 0)
-        {
-            var id = queue.Min;
-            queue.Remove(id);
-            visited.Add(id);
-            foreach (var target in outgoing[id].OrderBy(target => target))
-            {
-                indegree[target]--;
-                if (indegree[target] == 0)
-                {
-                    queue.Add(target);
-                }
-            }
-        }
-
-        foreach (var cycleNode in ids.Except(visited).OrderBy(id => id))
-        {
-            diagnostics.Add(new(
-                VisualDiagnosticSeverity.Error,
-                "VIS120",
-                "The visual graph contains a cycle.",
-                cycleNode));
-        }
     }
 
     private static VisualNodeDescriptor ConstantDescriptor(

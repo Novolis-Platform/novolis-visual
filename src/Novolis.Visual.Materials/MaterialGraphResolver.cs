@@ -13,36 +13,72 @@ public static class MaterialGraphResolver
         MaterialInstance? instance = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        if (instance is not null &&
-            !ReferenceEquals(instance.Parent, graph) &&
-            !string.Equals(
+        ValidateInstance(graph, instance);
+
+        var nodes = graph.Recipe.Nodes.ToDictionary(node => node.Id);
+        ApplyParameterOverrides(nodes, graph.Parameters, instance);
+
+        return CreateResolvedRecipe(graph, nodes);
+    }
+
+    private static void ValidateInstance(MaterialGraph graph, MaterialInstance? instance)
+    {
+        if (instance is null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(instance.Parent, graph) ||
+            string.Equals(
                 instance.Parent.MaterialId,
                 graph.MaterialId,
                 StringComparison.Ordinal))
         {
-            throw new ArgumentException(
-                "The instance does not belong to the material graph.",
-                nameof(instance));
+            return;
         }
 
-        var nodes = graph.Recipe.Nodes.ToDictionary(node => node.Id);
-        foreach (var parameter in graph.Parameters)
+        throw new ArgumentException(
+            "The instance does not belong to the material graph.",
+            nameof(instance));
+    }
+
+    private static void ApplyParameterOverrides(
+        Dictionary<NodeId, VisualNode> nodes,
+        IEnumerable<MaterialParameterDefinition> parameters,
+        MaterialInstance? instance)
+    {
+        foreach (var parameter in parameters)
         {
-            if (parameter.Target is not { } target ||
-                !nodes.TryGetValue(target.NodeId, out var node))
-            {
-                continue;
-            }
+            ApplyParameterOverride(nodes, parameter, instance);
+        }
+    }
 
-            var value = instance?.Overrides.TryGetValue(
-                parameter.Id,
-                out var overrideValue) == true
-                ? overrideValue
-                : parameter.DefaultValue;
-            nodes[target.NodeId] = node.WithValue(target.ValueName, value);
+    private static void ApplyParameterOverride(
+        Dictionary<NodeId, VisualNode> nodes,
+        MaterialParameterDefinition parameter,
+        MaterialInstance? instance)
+    {
+        if (parameter.Target is not { } target ||
+            !nodes.TryGetValue(target.NodeId, out var node))
+        {
+            return;
         }
 
-        return new VisualRecipe(
+        var value = ResolveParameterValue(parameter, instance);
+        nodes[target.NodeId] = node.WithValue(target.ValueName, value);
+    }
+
+    private static VisualValue ResolveParameterValue(
+        MaterialParameterDefinition parameter,
+        MaterialInstance? instance) =>
+        instance?.Overrides.TryGetValue(parameter.Id, out var overrideValue) == true
+            ? overrideValue
+            : parameter.DefaultValue;
+
+    private static VisualRecipe CreateResolvedRecipe(
+        MaterialGraph graph,
+        Dictionary<NodeId, VisualNode> nodes) =>
+        new(
             graph.Recipe.RecipeId,
             nodes.Values,
             graph.Recipe.Connections,
@@ -52,5 +88,4 @@ public static class MaterialGraphResolver
             graph.Recipe.Dependencies,
             graph.Recipe.Capabilities,
             graph.Recipe.SchemaVersion);
-    }
 }

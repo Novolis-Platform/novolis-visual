@@ -21,6 +21,28 @@ public sealed record VisualImageAsset
         string? sourceSha256 = null)
     {
         AssetId = VisualValueValidation.Required(assetId, nameof(assetId));
+        ValidateDimensions(width, height, colorSpace);
+        ValidateRgbaLength(width, height, rgbaPixels.Length);
+
+        var frameArray = BuildFrameArray(frames, width, height);
+        var pixels = rgbaPixels.ToArray();
+        var calculatedHash = Convert.ToHexString(SHA256.HashData(pixels))
+            .ToLowerInvariant();
+        var stableSourceHash = ResolveSourceHash(sourceSha256, calculatedHash);
+
+        Width = width;
+        Height = height;
+        SourceFormat = sourceFormat;
+        ColorSpace = colorSpace;
+        AlphaMode = alphaMode;
+        RgbaPixels = ImmutableArray.CreateRange(pixels);
+        Frames = frameArray;
+        PixelSha256 = calculatedHash;
+        SourceSha256 = stableSourceHash;
+    }
+
+    private static void ValidateDimensions(int width, int height, ColorSpace colorSpace)
+    {
         if (width <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(width));
@@ -37,15 +59,24 @@ public sealed record VisualImageAsset
                 "An image requires an explicit color space.",
                 nameof(colorSpace));
         }
+    }
 
+    private static void ValidateRgbaLength(int width, int height, int rgbaLength)
+    {
         var expectedBytes = checked(width * height * 4);
-        if (rgbaPixels.Length != expectedBytes)
+        if (rgbaLength != expectedBytes)
         {
             throw new ArgumentException(
                 $"RGBA payload must contain exactly {expectedBytes} bytes.",
-                nameof(rgbaPixels));
+                nameof(rgbaLength));
         }
+    }
 
+    private static ImmutableArray<VisualSpriteFrame> BuildFrameArray(
+        IEnumerable<VisualSpriteFrame>? frames,
+        int width,
+        int height)
+    {
         var frameArray = (frames ?? [new VisualSpriteFrame(
                 "default",
                 0,
@@ -71,41 +102,41 @@ public sealed record VisualImageAsset
 
         foreach (var frame in frameArray)
         {
-            ArgumentNullException.ThrowIfNull(frame);
-            if (frame.X + frame.Width > width ||
-                frame.Y + frame.Height > height)
-            {
-                throw new ArgumentException(
-                    $"Frame '{frame.Name}' lies outside the image bounds.",
-                    nameof(frames));
-            }
+            ValidateFrameBounds(frame, width, height);
         }
 
-        var pixels = rgbaPixels.ToArray();
-        var calculatedHash = Convert.ToHexString(
-                SHA256.HashData(pixels))
-            .ToLowerInvariant();
+        return frameArray;
+    }
+
+    private static void ValidateFrameBounds(
+        VisualSpriteFrame frame,
+        int width,
+        int height)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        if (frame.X + frame.Width > width ||
+            frame.Y + frame.Height > height)
+        {
+            throw new ArgumentException(
+                $"Frame '{frame.Name}' lies outside the image bounds.",
+                nameof(frame));
+        }
+    }
+
+    private static string ResolveSourceHash(string? sourceSha256, string calculatedHash)
+    {
         var stableSourceHash = string.IsNullOrWhiteSpace(sourceSha256)
             ? calculatedHash
             : sourceSha256.Trim().ToLowerInvariant();
         if (stableSourceHash.Length != 64 ||
-            stableSourceHash.Any(character =>
-                !Uri.IsHexDigit(character)))
+            stableSourceHash.Any(character => !Uri.IsHexDigit(character)))
         {
             throw new ArgumentException(
                 "The supplied image hash must be a SHA-256 hexadecimal value.",
                 nameof(sourceSha256));
         }
 
-        Width = width;
-        Height = height;
-        SourceFormat = sourceFormat;
-        ColorSpace = colorSpace;
-        AlphaMode = alphaMode;
-        RgbaPixels = ImmutableArray.CreateRange(pixels);
-        Frames = frameArray;
-        PixelSha256 = calculatedHash;
-        SourceSha256 = stableSourceHash;
+        return stableSourceHash;
     }
 
     public string AssetId { get; }

@@ -16,14 +16,8 @@ public static class VisualIncrementalAnalyzer
 
         var previousNodes = previous.Nodes.ToDictionary(node => node.Id);
         var currentNodes = current.Nodes.ToDictionary(node => node.Id);
-        var changed = currentNodes.Keys
-            .Where(id =>
-                !previousNodes.TryGetValue(id, out var oldNode) ||
-                !NodeEquivalent(oldNode!, currentNodes[id]))
-            .ToHashSet();
-        var removed = previousNodes.Keys
-            .Where(id => !currentNodes.ContainsKey(id))
-            .ToHashSet();
+        var changed = FindChangedNodes(previousNodes, currentNodes);
+        var removed = FindRemovedNodes(previousNodes, currentNodes);
         var reasons = new HashSet<string>(StringComparer.Ordinal);
 
         if (changed.Count > 0 || removed.Count > 0)
@@ -31,11 +25,88 @@ public static class VisualIncrementalAnalyzer
             reasons.Add("node");
         }
 
+        CollectConnectionChanges(
+            previous,
+            current,
+            changed,
+            reasons);
+
+        CollectRecipeMetadataChanges(previous, current, reasons);
+
+        var globalChange = HasGlobalChange(reasons);
+        var affected = PropagateAffectedNodes(
+            current.Connections,
+            currentNodes.Keys,
+            changed);
+        var changedOutputIds = FindChangedOutputIds(
+            previous,
+            current,
+            globalChange,
+            affected);
+
+        return new VisualIncrementalAnalysis(
+            changed.Where(currentNodes.ContainsKey),
+            affected,
+            removed,
+            changedOutputIds,
+            reasons);
+    }
+
+    private static HashSet<NodeId> FindChangedNodes(
+        Dictionary<NodeId, VisualNode> previousNodes,
+        Dictionary<NodeId, VisualNode> currentNodes) =>
+        currentNodes.Keys
+            .Where(id =>
+                !previousNodes.TryGetValue(id, out var oldNode) ||
+                !NodeEquivalent(oldNode!, currentNodes[id]))
+            .ToHashSet();
+
+    private static HashSet<NodeId> FindRemovedNodes(
+        Dictionary<NodeId, VisualNode> previousNodes,
+        Dictionary<NodeId, VisualNode> currentNodes) =>
+        previousNodes.Keys
+            .Where(id => !currentNodes.ContainsKey(id))
+            .ToHashSet();
+
+    private static void CollectConnectionChanges(
+        VisualRecipe previous,
+        VisualRecipe current,
+        HashSet<NodeId> changed,
+        HashSet<string> reasons)
+    {
         var previousConnections = previous.Connections.ToDictionary(
             connection => connection.Id);
         var currentConnections = current.Connections.ToDictionary(
             connection => connection.Id);
-        var changedConnectionIds = previousConnections.Keys
+        var changedConnectionIds = FindChangedConnectionIds(
+            previousConnections,
+            currentConnections);
+        if (changedConnectionIds.Length == 0)
+        {
+            return;
+        }
+
+        reasons.Add("connection");
+        foreach (var connectionId in changedConnectionIds)
+        {
+            if (previousConnections.TryGetValue(connectionId, out var oldConnection))
+            {
+                changed.Add(oldConnection.Source.NodeId);
+                changed.Add(oldConnection.Target.NodeId);
+            }
+
+            if (currentConnections.TryGetValue(connectionId, out var newConnection))
+            {
+                changed.Add(newConnection.Source.NodeId);
+                changed.Add(newConnection.Target.NodeId);
+            }
+        }
+    }
+
+    private static ConnectionId[] FindChangedConnectionIds(
+        Dictionary<ConnectionId, VisualConnection> previousConnections,
+        Dictionary<ConnectionId, VisualConnection> currentConnections) =>
+        previousConnections.Keys
             .Concat(currentConnections.Keys)
             .Distinct()
             .Where(id =>
@@ -43,25 +114,12 @@ public static class VisualIncrementalAnalyzer
                 !currentConnections.TryGetValue(id, out var newConnection) ||
                 !ConnectionEquivalent(oldConnection!, newConnection))
             .ToArray();
-        if (changedConnectionIds.Length > 0)
-        {
-            reasons.Add("connection");
-            foreach (var connectionId in changedConnectionIds)
-            {
-                if (previousConnections.TryGetValue(connectionId, out var oldConnection))
-                {
-                    changed.Add(oldConnection.Source.NodeId);
-                    changed.Add(oldConnection.Target.NodeId);
-                }
 
-                if (currentConnections.TryGetValue(connectionId, out var newConnection))
-                {
-                    changed.Add(newConnection.Source.NodeId);
-                    changed.Add(newConnection.Target.NodeId);
-                }
-            }
-        }
-
+    private static void CollectRecipeMetadataChanges(
+        VisualRecipe previous,
+        VisualRecipe current,
+        HashSet<string> reasons)
+    {
         if (!OutputsEquivalent(previous.Outputs, current.Outputs))
         {
             reasons.Add("output");
@@ -96,12 +154,20 @@ public static class VisualIncrementalAnalyzer
         {
             reasons.Add("recipe");
         }
+    }
 
-        var globalChange = reasons.Any(reason =>
+    private static bool HasGlobalChange(HashSet<string> reasons) =>
+        reasons.Any(reason =>
             reason is "parameter" or "dependency" or "capability" or
             "seed" or "schema" or "recipe");
-        var downstream = BuildDownstream(current.Connections);
-        var affected = currentNodes.Keys
+
+    private static HashSet<NodeId> PropagateAffectedNodes(
+        IEnumerable<VisualConnection> connections,
+        IEnumerable<NodeId> currentNodeIds,
+        HashSet<NodeId> changed)
+    {
+        var downstream = BuildDownstream(connections);
+        var affected = currentNodeIds
             .Where(changed.Contains)
             .ToHashSet();
         var pending = new Queue<NodeId>(
@@ -124,6 +190,15 @@ public static class VisualIncrementalAnalyzer
             }
         }
 
+        return affected;
+    }
+
+    private static HashSet<string> FindChangedOutputIds(
+        VisualRecipe previous,
+        VisualRecipe current,
+        bool globalChange,
+        HashSet<NodeId> affected)
+    {
         var changedOutputIds = new HashSet<string>(StringComparer.Ordinal);
         var previousOutputs = previous.Outputs.ToDictionary(
             output => output.Id,
@@ -139,12 +214,7 @@ public static class VisualIncrementalAnalyzer
             }
         }
 
-        return new VisualIncrementalAnalysis(
-            changed.Where(currentNodes.ContainsKey),
-            affected,
-            removed,
-            changedOutputIds,
-            reasons);
+        return changedOutputIds;
     }
 
     private static Dictionary<NodeId, HashSet<NodeId>> BuildDownstream(

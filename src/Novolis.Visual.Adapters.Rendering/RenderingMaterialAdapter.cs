@@ -137,6 +137,23 @@ public static class RenderingMaterialAdapter
     public static RenderingMaterialResult LowerMaterial(
         MaterialValue material,
         RenderingAdapterOptions? options = null,
+        string? sourcePath = null) =>
+        RenderingChannelMaterialLowerer.Lower(material, options, sourcePath);
+
+    /// <summary>
+    /// Lowers an existing appearance stack when all operations have fixed
+    /// material equivalents. Procedural operations report Unsupported or
+    /// BakedFallback; they are not sampled into a fixed material.
+    /// </summary>
+    public static RenderingMaterialResult LowerAppearance(
+        AppearanceStack stack,
+        RenderingAdapterOptions? options = null,
+        string? sourcePath = null) =>
+        RenderingAppearanceStackLowerer.Lower(stack, options, sourcePath);
+
+    private static RenderingMaterialResult LowerMaterial_RemovedBody(
+        MaterialValue material,
+        RenderingAdapterOptions? options = null,
         string? sourcePath = null)
     {
         ArgumentNullException.ThrowIfNull(material);
@@ -625,7 +642,7 @@ public static class RenderingMaterialAdapter
             sourcePath);
     }
 
-    private static RenderingMaterialResult CreateResult(
+    internal static RenderingMaterialResult CreateResult(
         IMaterial? material,
         SurfaceSample? sample,
         VisualCapabilityStatus status,
@@ -646,7 +663,7 @@ public static class RenderingMaterialAdapter
                 status.ToString(),
                 sourcePath));
 
-    private static StandardMaterial ToStandardMaterial(SurfaceSample sample)
+    internal static StandardMaterial ToStandardMaterial(SurfaceSample sample)
     {
         var emission = ToVector(sample.Emission);
         return new StandardMaterial
@@ -659,7 +676,7 @@ public static class RenderingMaterialAdapter
         };
     }
 
-    private static SurfaceSample? TryEvaluateSurface(AppearanceStack stack)
+    internal static SurfaceSample? TryEvaluateSurface(AppearanceStack stack)
     {
         try
         {
@@ -671,7 +688,7 @@ public static class RenderingMaterialAdapter
         }
     }
 
-    private static bool IsConstantSurfaceOperation(AppearanceLayer layer) =>
+    internal static bool IsConstantSurfaceOperation(AppearanceLayer layer) =>
         layer.Op switch
         {
             AppearanceOp.Identity => true,
@@ -684,7 +701,7 @@ public static class RenderingMaterialAdapter
             _ => false,
         };
 
-    private static bool IsBakeableSurfaceOperation(AppearanceOp operation) =>
+    internal static bool IsBakeableSurfaceOperation(AppearanceOp operation) =>
         operation is AppearanceOp.Emission
             or AppearanceOp.Noise
             or AppearanceOp.PanelGrid
@@ -692,13 +709,13 @@ public static class RenderingMaterialAdapter
             or AppearanceOp.Fresnel
             or AppearanceOp.Transparency;
 
-    private static string CapabilityFor(AppearanceOp operation) =>
+    internal static string CapabilityFor(AppearanceOp operation) =>
         $"rendering.appearance.op.{operation.ToString().ToLowerInvariant()}";
 
-    private static string LayerPath(string? sourcePath, int index) =>
+    internal static string LayerPath(string? sourcePath, int index) =>
         $"{sourcePath ?? "appearance"}/layers/{index}";
 
-    private static bool IsFinite(AppearanceLayer layer) =>
+    internal static bool IsFinite(AppearanceLayer layer) =>
         float.IsFinite(layer.Amount) &&
         float.IsFinite(layer.Scale) &&
         float.IsFinite(layer.Aux);

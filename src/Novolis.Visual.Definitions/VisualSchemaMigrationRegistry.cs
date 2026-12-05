@@ -68,27 +68,41 @@ public sealed class VisualSchemaMigrationRegistry
                 $"Schema version {version} is newer than supported version {VisualRecipe.CurrentSchemaVersion}.");
         }
 
+        return ApplyPendingMigrations(current, version);
+    }
+
+    private JsonObject ApplyPendingMigrations(JsonObject current, int version)
+    {
         while (version < VisualRecipe.CurrentSchemaVersion)
         {
-            if (!migrations.TryGetValue(version, out var migration))
-            {
-                throw new JsonException(
-                    $"No migration is registered from schema version {version}.");
-            }
-
-            if (migration.ToVersion > VisualRecipe.CurrentSchemaVersion)
-            {
-                throw new JsonException(
-                    $"Migration target {migration.ToVersion} is not supported.");
-            }
-
-            current = migration.Apply(current) ??
-                      throw new InvalidOperationException(
-                          "A schema migration returned null.");
-            version = migration.ToVersion;
-            current["schemaVersion"] = version;
+            current = ApplySingleMigration(current, version, out version);
         }
 
+        return current;
+    }
+
+    private JsonObject ApplySingleMigration(
+        JsonObject current,
+        int version,
+        out int nextVersion)
+    {
+        if (!migrations.TryGetValue(version, out var migration))
+        {
+            throw new JsonException(
+                $"No migration is registered from schema version {version}.");
+        }
+
+        if (migration.ToVersion > VisualRecipe.CurrentSchemaVersion)
+        {
+            throw new JsonException(
+                $"Migration target {migration.ToVersion} is not supported.");
+        }
+
+        current = migration.Apply(current) ??
+                  throw new InvalidOperationException(
+                      "A schema migration returned null.");
+        nextVersion = migration.ToVersion;
+        current["schemaVersion"] = nextVersion;
         return current;
     }
 

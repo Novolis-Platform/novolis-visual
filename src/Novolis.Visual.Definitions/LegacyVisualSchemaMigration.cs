@@ -11,7 +11,15 @@ internal sealed class LegacyVisualSchemaMigration : IVisualSchemaMigration
     public JsonObject Apply(JsonObject document)
     {
         var migrated = (JsonObject)document.DeepClone();
+        ApplyLegacyRecipeAliases(migrated);
+        EnsureRecipeCollections(migrated);
+        MigrateLegacyNodes(migrated);
+        migrated["schemaVersion"] = ToVersion;
+        return migrated;
+    }
 
+    private static void ApplyLegacyRecipeAliases(JsonObject migrated)
+    {
         if (migrated["recipeId"] is null &&
             migrated["id"] is JsonNode legacyId)
         {
@@ -25,6 +33,10 @@ internal sealed class LegacyVisualSchemaMigration : IVisualSchemaMigration
         }
 
         migrated.Remove("links");
+    }
+
+    private static void EnsureRecipeCollections(JsonObject migrated)
+    {
         migrated["recipeId"] ??= "migrated-recipe";
         migrated["nodes"] ??= new JsonArray();
         migrated["connections"] ??= new JsonArray();
@@ -38,23 +50,30 @@ internal sealed class LegacyVisualSchemaMigration : IVisualSchemaMigration
             ["scope"] = null,
             ["seed"] = 0,
         };
+    }
 
-        if (migrated["nodes"] is JsonArray nodes)
+    private static void MigrateLegacyNodes(JsonObject migrated)
+    {
+        if (migrated["nodes"] is not JsonArray nodes)
         {
-            foreach (var node in nodes.OfType<JsonObject>())
-            {
-                node["version"] ??= 1;
-                node["values"] ??= new JsonObject();
-
-                if (node["type"] is null &&
-                    node["nodeType"] is JsonNode legacyType)
-                {
-                    node["type"] = legacyType.DeepClone();
-                }
-            }
+            return;
         }
 
-        migrated["schemaVersion"] = ToVersion;
-        return migrated;
+        foreach (var node in nodes.OfType<JsonObject>())
+        {
+            MigrateLegacyNode(node);
+        }
+    }
+
+    private static void MigrateLegacyNode(JsonObject node)
+    {
+        node["version"] ??= 1;
+        node["values"] ??= new JsonObject();
+
+        if (node["type"] is null &&
+            node["nodeType"] is JsonNode legacyType)
+        {
+            node["type"] = legacyType.DeepClone();
+        }
     }
 }

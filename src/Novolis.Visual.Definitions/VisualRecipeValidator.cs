@@ -11,58 +11,7 @@ internal static class VisualRecipeValidator
 
         foreach (var node in recipe.Nodes)
         {
-            if (node.IsUnknown)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS001",
-                    $"Node type '{node.TypeId}' is not known to the registry.",
-                    node.Id));
-                continue;
-            }
-
-            if (!registry.TryGetDescriptor(node.TypeId, out var descriptor) ||
-                descriptor is null)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS001",
-                    $"Node type '{node.TypeId}' is not allowlisted.",
-                    node.Id));
-                continue;
-            }
-
-            if (node.Version > descriptor.Version)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS002",
-                    $"Node version {node.Version} is newer than descriptor version {descriptor.Version}.",
-                    node.Id));
-            }
-
-            foreach (var value in node.Values)
-            {
-                var parameter = descriptor.Parameters.FirstOrDefault(
-                    candidate => candidate.Name == value.Key);
-
-                if (parameter is null)
-                {
-                    diagnostics.Add(new(
-                        VisualDiagnosticSeverity.Warning,
-                        "VIS003",
-                        $"Node value '{value.Key}' is not declared by the descriptor.",
-                        node.Id));
-                }
-                else if (!parameter.Contract.IsValueCompatibleWith(value.Value.Contract))
-                {
-                    diagnostics.Add(new(
-                        VisualDiagnosticSeverity.Error,
-                        "VIS004",
-                        $"Node value '{value.Key}' does not satisfy its descriptor contract.",
-                        node.Id));
-                }
-            }
+            ValidateNode(node, registry, diagnostics);
         }
 
         foreach (var connection in recipe.Connections)
@@ -87,6 +36,73 @@ internal static class VisualRecipeValidator
         }
 
         return new VisualValidationResult(diagnostics);
+    }
+
+    private static void ValidateNode(
+        VisualNode node,
+        VisualNodeRegistry registry,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        if (node.IsUnknown)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS001",
+                $"Node type '{node.TypeId}' is not known to the registry.",
+                node.Id));
+            return;
+        }
+
+        if (!registry.TryGetDescriptor(node.TypeId, out var descriptor) ||
+            descriptor is null)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS001",
+                $"Node type '{node.TypeId}' is not allowlisted.",
+                node.Id));
+            return;
+        }
+
+        if (node.Version > descriptor.Version)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS002",
+                $"Node version {node.Version} is newer than descriptor version {descriptor.Version}.",
+                node.Id));
+        }
+
+        ValidateNodeValues(node, descriptor, diagnostics);
+    }
+
+    private static void ValidateNodeValues(
+        VisualNode node,
+        VisualNodeDescriptor descriptor,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        foreach (var value in node.Values)
+        {
+            var parameter = descriptor.Parameters.FirstOrDefault(
+                candidate => candidate.Name == value.Key);
+
+            if (parameter is null)
+            {
+                diagnostics.Add(new(
+                    VisualDiagnosticSeverity.Warning,
+                    "VIS003",
+                    $"Node value '{value.Key}' is not declared by the descriptor.",
+                    node.Id));
+            }
+            else if (!parameter.Contract.IsValueCompatibleWith(value.Value.Contract))
+            {
+                diagnostics.Add(new(
+                    VisualDiagnosticSeverity.Error,
+                    "VIS004",
+                    $"Node value '{value.Key}' does not satisfy its descriptor contract.",
+                    node.Id));
+            }
+        }
     }
 
     private static void ValidateConnection(
@@ -129,77 +145,16 @@ internal static class VisualRecipeValidator
             return;
         }
 
-        var sourcePort = sourceDescriptor.FindPort(connection.Source.PortId);
-        var targetPort = targetDescriptor.FindPort(connection.Target.PortId);
-
-        if (sourcePort is null)
-        {
-            diagnostics.Add(new(
-                VisualDiagnosticSeverity.Error,
-                "VIS022",
-                "Connection source port is not declared.",
-                sourceNode.Id,
-                connection.Id));
-        }
-        else
-        {
-            if (sourcePort.Direction != PortDirection.Output)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS023",
-                    "Connection source port must be an output.",
-                    sourceNode.Id,
-                    connection.Id));
-            }
-
-            if (!sourcePort.Contract.IsCompatibleWith(connection.SourceContract) &&
-                !sourcePort.Contract.IsValueCompatibleWith(
-                    connection.SourceContract) &&
-                !IsLegacySourceContractCompatible(
-                    sourcePort.Contract,
-                    connection.SourceContract))
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS024",
-                    "Stored source contract differs from the descriptor.",
-                    sourceNode.Id,
-                    connection.Id));
-            }
-        }
-
-        if (targetPort is null)
-        {
-            diagnostics.Add(new(
-                VisualDiagnosticSeverity.Error,
-                "VIS025",
-                "Connection target port is not declared.",
-                targetNode.Id,
-                connection.Id));
-        }
-        else
-        {
-            if (targetPort.Direction != PortDirection.Input)
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS026",
-                    "Connection target port must be an input.",
-                    targetNode.Id,
-                    connection.Id));
-            }
-
-            if (!targetPort.Contract.IsCompatibleWith(connection.TargetContract))
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "VIS027",
-                    "Stored target contract differs from the descriptor.",
-                    targetNode.Id,
-                    connection.Id));
-            }
-        }
+        ValidateConnectionSourcePort(
+            connection,
+            sourceNode,
+            sourceDescriptor,
+            diagnostics);
+        ValidateConnectionTargetPort(
+            connection,
+            targetNode,
+            targetDescriptor,
+            diagnostics);
 
         if (!connection.IsTypeCompatible)
         {
@@ -208,6 +163,88 @@ internal static class VisualRecipeValidator
                 "VIS028",
                 "Connection source and target contracts are incompatible.",
                 ConnectionId: connection.Id));
+        }
+    }
+
+    private static void ValidateConnectionSourcePort(
+        VisualConnection connection,
+        VisualNode sourceNode,
+        VisualNodeDescriptor sourceDescriptor,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        var sourcePort = sourceDescriptor.FindPort(connection.Source.PortId);
+        if (sourcePort is null)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS022",
+                "Connection source port is not declared.",
+                sourceNode.Id,
+                connection.Id));
+            return;
+        }
+
+        if (sourcePort.Direction != PortDirection.Output)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS023",
+                "Connection source port must be an output.",
+                sourceNode.Id,
+                connection.Id));
+        }
+
+        if (!sourcePort.Contract.IsCompatibleWith(connection.SourceContract) &&
+            !sourcePort.Contract.IsValueCompatibleWith(connection.SourceContract) &&
+            !IsLegacySourceContractCompatible(
+                sourcePort.Contract,
+                connection.SourceContract))
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS024",
+                "Stored source contract differs from the descriptor.",
+                sourceNode.Id,
+                connection.Id));
+        }
+    }
+
+    private static void ValidateConnectionTargetPort(
+        VisualConnection connection,
+        VisualNode targetNode,
+        VisualNodeDescriptor targetDescriptor,
+        ICollection<VisualDiagnostic> diagnostics)
+    {
+        var targetPort = targetDescriptor.FindPort(connection.Target.PortId);
+        if (targetPort is null)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS025",
+                "Connection target port is not declared.",
+                targetNode.Id,
+                connection.Id));
+            return;
+        }
+
+        if (targetPort.Direction != PortDirection.Input)
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS026",
+                "Connection target port must be an input.",
+                targetNode.Id,
+                connection.Id));
+        }
+
+        if (!targetPort.Contract.IsCompatibleWith(connection.TargetContract))
+        {
+            diagnostics.Add(new(
+                VisualDiagnosticSeverity.Error,
+                "VIS027",
+                "Stored target contract differs from the descriptor.",
+                targetNode.Id,
+                connection.Id));
         }
     }
 

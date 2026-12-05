@@ -73,68 +73,152 @@ public sealed class AssetStudioPreviewCoordinator
     {
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+        var requestId = BeginRequest();
+
+        if (TryGetCachedResult(requestId, request.CacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        if (TryCreateUnsupportedTargetResult(requestId, request, out var unsupported))
+        {
+            return unsupported;
+        }
+
+        if (!_targets.TryGetValue(request.TargetId, out var target))
+        {
+            throw new InvalidOperationException(
+                $"Preview target '{request.TargetId}' is not registered.");
+        }
+
+        if (TryCreateUnsupportedCapabilityResult(
+                requestId,
+                request,
+                target,
+                out var unavailable))
+        {
+            return unavailable;
+        }
+
+        var result = await target.PreviewAsync(request, cancellationToken)
+            .ConfigureAwait(false);
+        return FinalizePreviewResult(requestId, request, result);
+    }
+
+    private long BeginRequest()
+    {
         var requestId = Interlocked.Increment(ref _nextRequestId);
         lock (_gate)
         {
             _latestRequestId = requestId;
         }
 
-        if (_cache.TryGetValue(request.CacheKey, out var cached))
+        return requestId;
+    }
+
+    private bool TryGetCachedResult(
+        long requestId,
+        string cacheKey,
+        out AssetStudioPreviewResult result)
+    {
+        if (!_cache.TryGetValue(cacheKey, out var cached))
         {
-            return Publish(requestId, cached)
-                ? cached
-                : cached.MarkStale();
+            result = null!;
+            return false;
         }
 
-        if (!_targets.TryGetValue(request.TargetId, out var target))
+        result = Publish(requestId, cached) ? cached : cached.MarkStale();
+        return true;
+    }
+
+    private bool TryCreateUnsupportedTargetResult(
+        long requestId,
+        AssetStudioPreviewRequest request,
+        out AssetStudioPreviewResult result)
+    {
+        if (_targets.ContainsKey(request.TargetId))
         {
-            var unsupported = new AssetStudioPreviewResult(
-                request.TargetId,
-                request.Document.Revision,
-                success: false,
-                "application/octet-stream",
-                diagnostics:
-                [
-                    new AssetStudioDiagnostic(
-                        AssetStudioDiagnosticSeverity.Error,
-                        "AST-PREVIEW-UNSUPPORTED",
-                        $"Preview target '{request.TargetId}' is not registered.",
-                        request.Document.Revision),
-                ],
-                semanticFingerprint: request.SemanticFingerprint,
-                kind: AssetStudioPreviewTargetKind.Custom);
-            Publish(requestId, unsupported);
-            return unsupported;
+            result = null!;
+            return false;
         }
 
-        if (target.Info.Status == VisualCapabilityStatus.Unsupported)
+        result = CreateUnsupportedResult(
+            request.TargetId,
+            request,
+            AssetStudioPreviewTargetKind.Custom,
+            $"Preview target '{request.TargetId}' is not registered.");
+        Publish(requestId, result);
+        return true;
+    }
+
+    private bool TryCreateUnsupportedCapabilityResult(
+        long requestId,
+        AssetStudioPreviewRequest request,
+        IAssetStudioPreviewTarget target,
+        out AssetStudioPreviewResult result)
+    {
+        if (target.Info.Status != VisualCapabilityStatus.Unsupported)
         {
-            var unavailable = new AssetStudioPreviewResult(
-                target.TargetId,
-                request.Document.Revision,
-                success: false,
-                "application/octet-stream",
-                diagnostics:
-                [
-                    new AssetStudioDiagnostic(
-                        AssetStudioDiagnosticSeverity.Error,
-                        "AST-PREVIEW-UNSUPPORTED",
-                        target.Info.Message ??
-                        $"Preview target '{target.TargetId}' is unsupported.",
-                        request.Document.Revision),
-                ],
-                semanticFingerprint: request.SemanticFingerprint,
-                kind: target.Kind);
-            Publish(requestId, unavailable);
-            return unavailable;
+            result = null!;
+            return false;
         }
 
-        var result = await target.PreviewAsync(request, cancellationToken)
-            .ConfigureAwait(false);
+        result = CreateUnsupportedResult(
+            target.TargetId,
+            request,
+            target.Kind,
+            target.Info.Message ??
+            $"Preview target '{target.TargetId}' is unsupported.");
+        Publish(requestId, result);
+        return true;
+    }
+
+    private static AssetStudioPreviewResult CreateUnsupportedResult(
+        string targetId,
+        AssetStudioPreviewRequest request,
+        AssetStudioPreviewTargetKind kind,
+        string message) =>
+        new(
+            targetId,
+            request.Document.Revision,
+            success: false,
+            "application/octet-stream",
+            diagnostics:
+            [
+                new AssetStudioDiagnostic(
+                    AssetStudioDiagnosticSeverity.Error,
+                    "AST-PREVIEW-UNSUPPORTED",
+                    message,
+                    request.Document.Revision),
+            ],
+            semanticFingerprint: request.SemanticFingerprint,
+            kind: kind);
+
+    private AssetStudioPreviewResult FinalizePreviewResult(
+        long requestId,
+        AssetStudioPreviewRequest request,
+        AssetStudioPreviewResult result)
+    {
+        result = AlignPreviewResult(request, result);
+        var isLatest = Publish(requestId, result);
+        if (isLatest && result.Success)
+        {
+            _cache[request.CacheKey] = result;
+            TrimCache();
+        }
+
+        return isLatest ? result : result.MarkStale();
+    }
+
+    private static AssetStudioPreviewResult AlignPreviewResult(
+        AssetStudioPreviewRequest request,
+        AssetStudioPreviewResult result)
+    {
         if (result.DocumentRevision != request.Document.Revision)
         {
             result = result.MarkStale();
         }
+
         if (result.SemanticFingerprint is not null &&
             !string.Equals(
                 result.SemanticFingerprint,
@@ -144,14 +228,7 @@ public sealed class AssetStudioPreviewCoordinator
             result = result.MarkStale();
         }
 
-        var isLatest = Publish(requestId, result);
-        if (isLatest && result.Success)
-        {
-            _cache[request.CacheKey] = result;
-            TrimCache();
-        }
-
-        return isLatest ? result : result.MarkStale();
+        return result;
     }
 
     private bool Publish(long requestId, AssetStudioPreviewResult result)

@@ -25,72 +25,42 @@ public static class VisualRecipeSerializer
                        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default,
                    }))
         {
-            writer.WriteStartObject();
-
-            writer.WritePropertyName("capabilities");
-            writer.WriteStartArray();
-            foreach (var capability in recipe.Capabilities)
-            {
-                WriteCapability(writer, capability);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("connections");
-            writer.WriteStartArray();
-            foreach (var connection in recipe.Connections)
-            {
-                WriteConnection(writer, connection);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("dependencies");
-            writer.WriteStartArray();
-            foreach (var dependency in recipe.Dependencies)
-            {
-                WriteDependency(writer, dependency);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("nodes");
-            writer.WriteStartArray();
-            foreach (var node in recipe.Nodes)
-            {
-                WriteNode(writer, node);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("outputs");
-            writer.WriteStartArray();
-            foreach (var output in recipe.Outputs)
-            {
-                WriteOutput(writer, output);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WritePropertyName("parameters");
-            writer.WriteStartArray();
-            foreach (var parameter in recipe.Parameters)
-            {
-                WriteParameter(writer, parameter);
-            }
-
-            writer.WriteEndArray();
-
-            writer.WriteString("recipeId", recipe.RecipeId);
-            writer.WriteNumber("schemaVersion", recipe.SchemaVersion);
-
-            writer.WritePropertyName("seedPolicy");
-            WriteSeedPolicy(writer, recipe.SeedPolicy);
-
-            writer.WriteEndObject();
+            WriteRecipe(writer, recipe);
         }
 
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static void WriteRecipe(Utf8JsonWriter writer, VisualRecipe recipe)
+    {
+        writer.WriteStartObject();
+        WriteStringArray(writer, "capabilities", recipe.Capabilities, WriteCapability);
+        WriteStringArray(writer, "connections", recipe.Connections, WriteConnection);
+        WriteStringArray(writer, "dependencies", recipe.Dependencies, WriteDependency);
+        WriteStringArray(writer, "nodes", recipe.Nodes, WriteNode);
+        WriteStringArray(writer, "outputs", recipe.Outputs, WriteOutput);
+        WriteStringArray(writer, "parameters", recipe.Parameters, WriteParameter);
+        writer.WriteString("recipeId", recipe.RecipeId);
+        writer.WriteNumber("schemaVersion", recipe.SchemaVersion);
+        writer.WritePropertyName("seedPolicy");
+        WriteSeedPolicy(writer, recipe.SeedPolicy);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteStringArray<T>(
+        Utf8JsonWriter writer,
+        string name,
+        IEnumerable<T> items,
+        Action<Utf8JsonWriter, T> writeItem)
+    {
+        writer.WritePropertyName(name);
+        writer.WriteStartArray();
+        foreach (var item in items)
+        {
+            writeItem(writer, item);
+        }
+
+        writer.WriteEndArray();
     }
 
     public static string SemanticFingerprint(VisualRecipe recipe)

@@ -24,40 +24,77 @@ public static class VisualEvaluator
             return new VisualEvaluationResult(diagnostics: diagnostics);
         }
 
-        var nodes = ir.Nodes.ToDictionary(node => node.Id);
-        var values = new Dictionary<NodeId, VisualValue>();
-        var visiting = new HashSet<NodeId>();
-        var traces = new List<VisualEvaluationTrace>();
-
-        foreach (var node in ir.Nodes)
-        {
-            EvaluateNode(node.Id);
-        }
-
-        var outputs = new List<KeyValuePair<string, VisualValue>>();
-        foreach (var output in ir.Outputs)
-        {
-            if (!nodes.ContainsKey(output.SourceNodeId))
-            {
-                diagnostics.Add(new(
-                    VisualDiagnosticSeverity.Error,
-                    "EVAL010",
-                    $"Output '{output.Id}' points to a missing IR node."));
-                continue;
-            }
-
-            outputs.Add(
-                new(
-                    output.Id,
-                    EvaluateNode(output.SourceNodeId)));
-        }
+        var session = new EvaluationSession(
+            ir,
+            effectiveContext,
+            effectiveOptions,
+            diagnostics);
+        session.EvaluateAllNodes();
+        var outputs = session.CollectOutputs();
 
         return new VisualEvaluationResult(
             outputs,
-            effectiveOptions.IncludeTrace ? traces : [],
+            effectiveOptions.IncludeTrace ? session.Traces : [],
             diagnostics);
+    }
 
-        VisualValue EvaluateNode(NodeId nodeId)
+    private sealed class EvaluationSession
+    {
+        private readonly VisualIR ir;
+        private readonly VisualEvaluationContext context;
+        private readonly VisualEvaluationOptions options;
+        private readonly ICollection<VisualDiagnostic> diagnostics;
+        private readonly Dictionary<NodeId, VisualIRNode> nodes;
+        private readonly Dictionary<NodeId, VisualValue> values = new();
+        private readonly HashSet<NodeId> visiting = new();
+
+        public EvaluationSession(
+            VisualIR ir,
+            VisualEvaluationContext context,
+            VisualEvaluationOptions options,
+            ICollection<VisualDiagnostic> diagnostics)
+        {
+            this.ir = ir;
+            this.context = context;
+            this.options = options;
+            this.diagnostics = diagnostics;
+            nodes = ir.Nodes.ToDictionary(node => node.Id);
+        }
+
+        public List<VisualEvaluationTrace> Traces { get; } = [];
+
+        public void EvaluateAllNodes()
+        {
+            foreach (var node in ir.Nodes)
+            {
+                EvaluateNode(node.Id);
+            }
+        }
+
+        public List<KeyValuePair<string, VisualValue>> CollectOutputs()
+        {
+            var outputs = new List<KeyValuePair<string, VisualValue>>();
+            foreach (var output in ir.Outputs)
+            {
+                if (!nodes.ContainsKey(output.SourceNodeId))
+                {
+                    diagnostics.Add(new(
+                        VisualDiagnosticSeverity.Error,
+                        "EVAL010",
+                        $"Output '{output.Id}' points to a missing IR node."));
+                    continue;
+                }
+
+                outputs.Add(
+                    new(
+                        output.Id,
+                        EvaluateNode(output.SourceNodeId)));
+            }
+
+            return outputs;
+        }
+
+        public VisualValue EvaluateNode(NodeId nodeId)
         {
             if (values.TryGetValue(nodeId, out var cached))
             {
@@ -84,32 +121,52 @@ public static class VisualEvaluator
                 return new ScalarValue(0);
             }
 
+            var value = EvaluateNodeCore(node);
+            visiting.Remove(nodeId);
+            values[nodeId] = value;
+            return value;
+        }
+
+        private VisualValue EvaluateNodeCore(VisualIRNode node)
+        {
+            var inputs = CollectInputs(node);
+            var value = EvaluateOperation(node, inputs, context, diagnostics);
+            RecordTrace(node, inputs, value);
+            return value;
+        }
+
+        private Dictionary<string, VisualValue> CollectInputs(VisualIRNode node)
+        {
             var inputs = new Dictionary<string, VisualValue>(StringComparer.Ordinal);
             foreach (var input in node.Inputs)
             {
                 inputs[input.TargetPort.Value] = EvaluateNode(input.SourceNodeId);
             }
 
-            var value = EvaluateOperation(node, inputs, effectiveContext, diagnostics);
-            visiting.Remove(nodeId);
-            values[nodeId] = value;
+            return inputs;
+        }
 
-            if (effectiveOptions.IncludeTrace)
+        private void RecordTrace(
+            VisualIRNode node,
+            IReadOnlyDictionary<string, VisualValue> inputs,
+            VisualValue value)
+        {
+            if (!options.IncludeTrace)
             {
-                var sourcePath = ir.SourceMap.TryGetNode(nodeId, out var entry)
-                    ? entry?.Path
-                    : null;
-                traces.Add(
-                    new VisualEvaluationTrace(
-                        traces.Count,
-                        nodeId,
-                        node.Operation,
-                        inputs,
-                        value,
-                        sourcePath));
+                return;
             }
 
-            return value;
+            var sourcePath = ir.SourceMap.TryGetNode(node.Id, out var entry)
+                ? entry?.Path
+                : null;
+            Traces.Add(
+                new VisualEvaluationTrace(
+                    Traces.Count,
+                    node.Id,
+                    node.Operation,
+                    inputs,
+                    value,
+                    sourcePath));
         }
     }
 
@@ -184,20 +241,8 @@ public static class VisualEvaluator
             inputs,
             "emissionColor",
             new ColorValue(0, 0, 0));
-        var roughness = ReadScalar(inputs, "roughness", 0.5);
-        var metallic = ReadScalar(inputs, "metallic", 0);
-        var emissionStrength = ReadScalar(inputs, "emissionStrength", 0);
-        var transmission = ReadScalar(inputs, "transmission", 0);
-        var ior = Math.Max(1, ReadScalar(inputs, "ior", 1.5));
-        var absorption = Math.Max(0, ReadScalar(inputs, "absorption", 0));
-        var clearcoat = ReadScalar(inputs, "clearcoat", 0);
-        var anisotropy = Math.Clamp(ReadScalar(inputs, "anisotropy", 0), -1, 1);
-        var alpha = Math.Clamp(ReadScalar(inputs, "alpha", 1), 0, 1);
-        var model = transmission > 0.001
-            ? VisualMaterialModel.Glass
-            : emissionStrength > 0.001 && metallic < 0.001
-                ? VisualMaterialModel.Emissive
-                : VisualMaterialModel.StandardPbr;
+        var scalars = ReadMaterialScalars(inputs);
+        var model = ResolveMaterialModel(scalars);
 
         try
         {
@@ -205,16 +250,16 @@ public static class VisualEvaluator
                 "visual.material.output",
                 model,
                 baseColor,
-                roughness,
-                metallic,
+                scalars.Roughness,
+                scalars.Metallic,
                 emissionColor,
-                emissionStrength,
-                transmission,
-                ior,
-                absorption,
-                clearcoat,
-                anisotropy,
-                alpha);
+                scalars.EmissionStrength,
+                scalars.Transmission,
+                scalars.Ior,
+                scalars.Absorption,
+                scalars.Clearcoat,
+                scalars.Anisotropy,
+                scalars.Alpha);
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -229,6 +274,37 @@ public static class VisualEvaluator
                 new ColorValue(0.5, 0.5, 0.5));
         }
     }
+
+    private readonly record struct MaterialScalars(
+        double Roughness,
+        double Metallic,
+        double EmissionStrength,
+        double Transmission,
+        double Ior,
+        double Absorption,
+        double Clearcoat,
+        double Anisotropy,
+        double Alpha);
+
+    private static MaterialScalars ReadMaterialScalars(
+        IReadOnlyDictionary<string, VisualValue> inputs) =>
+        new(
+            ReadScalar(inputs, "roughness", 0.5),
+            ReadScalar(inputs, "metallic", 0),
+            ReadScalar(inputs, "emissionStrength", 0),
+            ReadScalar(inputs, "transmission", 0),
+            Math.Max(1, ReadScalar(inputs, "ior", 1.5)),
+            Math.Max(0, ReadScalar(inputs, "absorption", 0)),
+            ReadScalar(inputs, "clearcoat", 0),
+            Math.Clamp(ReadScalar(inputs, "anisotropy", 0), -1, 1),
+            Math.Clamp(ReadScalar(inputs, "alpha", 1), 0, 1));
+
+    private static VisualMaterialModel ResolveMaterialModel(MaterialScalars scalars) =>
+        scalars.Transmission > 0.001
+            ? VisualMaterialModel.Glass
+            : scalars.EmissionStrength > 0.001 && scalars.Metallic < 0.001
+                ? VisualMaterialModel.Emissive
+                : VisualMaterialModel.StandardPbr;
 
     private static VisualValue Add(
         VisualValue left,

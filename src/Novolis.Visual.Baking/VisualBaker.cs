@@ -26,9 +26,30 @@ public sealed class VisualBaker
                 "A valid compilation is required before baking.");
         }
 
+        var digest = CreatePixelDigest(compilation, options);
+        var image = RenderBakeImage(compilation, options, digest);
+        var png = image.ToPng();
+        var manifest = CreateManifest(compilation, options, png);
+        return new VisualBakeResult
+        {
+            Image = image,
+            Manifest = manifest,
+            PngBytes = png,
+        };
+    }
+
+    private static byte[] CreatePixelDigest(VisualIR compilation, VisualBakeOptions options)
+    {
         var seed = Encoding.UTF8.GetBytes(
             $"{compilation.SemanticFingerprint}|{options.Target}|{options.Seed}");
-        var digest = SHA256.HashData(seed);
+        return SHA256.HashData(seed);
+    }
+
+    private static VisualBakeImage RenderBakeImage(
+        VisualIR compilation,
+        VisualBakeOptions options,
+        IReadOnlyList<byte> digest)
+    {
         var pixels = ImmutableArray.CreateBuilder<VisualRgba32>(
             options.Width * options.Height);
         for (var y = 0; y < options.Height; y++)
@@ -46,15 +67,21 @@ public sealed class VisualBaker
             }
         }
 
-        var image = new VisualBakeImage
+        return new VisualBakeImage
         {
             Width = options.Width,
             Height = options.Height,
             Pixels = pixels.ToImmutable(),
         };
-        var png = image.ToPng();
+    }
+
+    private static VisualBakeManifest CreateManifest(
+        VisualIR compilation,
+        VisualBakeOptions options,
+        byte[] png)
+    {
         var contentHash = Convert.ToHexString(SHA256.HashData(png));
-        var manifest = new VisualBakeManifest
+        return new VisualBakeManifest
         {
             RecipeFingerprint = compilation.SemanticFingerprint,
             Target = options.Target,
@@ -63,16 +90,10 @@ public sealed class VisualBaker
             ContentSha256 = contentHash,
             Metadata = ImmutableSortedDictionary<string, string>.Empty
                 .WithComparers(StringComparer.Ordinal)
-                .Add("compilerTarget", compilation.Capabilities.Results.Length == 0
-                    ? "cpu"
-                    : "negotiated")
+                .Add(
+                    "compilerTarget",
+                    compilation.Capabilities.Results.Length == 0 ? "cpu" : "negotiated")
                 .Add("pixelFormat", "rgba8"),
-        };
-        return new VisualBakeResult
-        {
-            Image = image,
-            Manifest = manifest,
-            PngBytes = png,
         };
     }
 

@@ -10,30 +10,49 @@ internal static class VisualValueJson
     {
         ArgumentNullException.ThrowIfNull(value);
         writer.WriteStartObject();
+        WriteValuePayload(writer, value);
+        writer.WriteEndObject();
+    }
 
+    private static void WriteValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
+        if (WriteAtomicValuePayload(writer, value) ||
+            WriteSpatialValuePayload(writer, value) ||
+            WriteShadingValuePayload(writer, value) ||
+            WriteSceneGraphValuePayload(writer, value) ||
+            WriteTimingValuePayload(writer, value))
+        {
+            return;
+        }
+
+        throw new JsonException($"Unsupported visual value {value.GetType().Name}.");
+    }
+
+    private static bool WriteAtomicValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
         switch (value)
         {
             case ScalarValue scalar:
                 writer.WriteString("kind", scalar.Kind.ToString());
                 writer.WriteString("unit", scalar.Unit.ToString());
                 writer.WriteNumber("value", scalar.Value);
-                break;
+                return true;
 
             case IntegerValue integer:
                 writer.WriteString("kind", integer.Kind.ToString());
                 writer.WriteString("unit", integer.Unit.ToString());
                 writer.WriteNumber("value", integer.Value);
-                break;
+                return true;
 
             case BooleanValue boolean:
                 writer.WriteString("kind", boolean.Kind.ToString());
                 writer.WriteBoolean("value", boolean.Value);
-                break;
+                return true;
 
             case TextValue text:
                 writer.WriteString("kind", text.Kind.ToString());
                 writer.WriteString("value", text.Value);
-                break;
+                return true;
 
             case ColorValue color:
                 writer.WriteNumber("alpha", color.Alpha);
@@ -42,11 +61,20 @@ internal static class VisualValueJson
                 writer.WriteNumber("green", color.Green);
                 writer.WriteString("kind", color.Kind.ToString());
                 writer.WriteNumber("red", color.Red);
-                break;
+                return true;
 
+            default:
+                return false;
+        }
+    }
+
+    private static bool WriteSpatialValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
+        switch (value)
+        {
             case VectorValue vector:
                 WriteVector(writer, vector);
-                break;
+                return true;
 
             case TransformValue transform:
                 writer.WriteString("coordinateSpace", transform.CoordinateSpace.ToString());
@@ -57,7 +85,7 @@ internal static class VisualValueJson
                 WriteVectorBody(writer, transform.Scale);
                 writer.WritePropertyName("translation");
                 WriteVectorBody(writer, transform.Translation);
-                break;
+                return true;
 
             case ImageValue image:
                 writer.WriteString("alphaMode", image.AlphaMode.ToString());
@@ -67,7 +95,7 @@ internal static class VisualValueJson
                 writer.WriteNumber("height", image.Height);
                 writer.WriteString("kind", image.Kind.ToString());
                 writer.WriteNumber("width", image.Width);
-                break;
+                return true;
 
             case GeometryValue geometry:
                 writer.WriteString("assetId", geometry.AssetId);
@@ -75,8 +103,17 @@ internal static class VisualValueJson
                 writer.WriteString("geometryKind", geometry.GeometryKind.ToString());
                 writer.WriteString("kind", geometry.Kind.ToString());
                 writer.WriteString("unit", geometry.Unit.ToString());
-                break;
+                return true;
 
+            default:
+                return false;
+        }
+    }
+
+    private static bool WriteShadingValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
+        switch (value)
+        {
             case SurfaceValue surface:
                 writer.WritePropertyName("baseColor");
                 WriteValue(writer, surface.BaseColor);
@@ -84,27 +121,11 @@ internal static class VisualValueJson
                 writer.WriteString("materialId", surface.MaterialId);
                 writer.WriteNumber("metallic", surface.Metallic);
                 writer.WriteNumber("roughness", surface.Roughness);
-                break;
+                return true;
 
             case MaterialValue material:
-                writer.WriteNumber("absorption", material.Absorption);
-                writer.WriteNumber("alpha", material.Alpha);
-                writer.WriteNumber("anisotropy", material.Anisotropy);
-                writer.WritePropertyName("baseColor");
-                WriteValue(writer, material.BaseColor);
-                writer.WriteNumber("clearcoat", material.Clearcoat);
-                writer.WriteNumber("emissionStrength", material.EmissionStrength);
-                writer.WritePropertyName("emissionColor");
-                WriteValue(writer, material.EmissionColor);
-                writer.WriteString("kind", material.Kind.ToString());
-                writer.WriteString("materialId", material.MaterialId);
-                writer.WriteString("model", material.Model.ToString());
-                writer.WriteNumber("metallic", material.Metallic);
-                writer.WriteNumber("ior", material.Ior);
-                writer.WriteNumber("roughness", material.Roughness);
-                writer.WriteBoolean("thinWall", material.ThinWall);
-                writer.WriteNumber("transmission", material.Transmission);
-                break;
+                WriteMaterialValue(writer, material);
+                return true;
 
             case LightValue light:
                 writer.WritePropertyName("color");
@@ -115,7 +136,7 @@ internal static class VisualValueJson
                 writer.WriteString("lightKind", light.LightKind.ToString());
                 writer.WritePropertyName("transform");
                 WriteValue(writer, light.Transform);
-                break;
+                return true;
 
             case VolumeValue volume:
                 writer.WritePropertyName("albedo");
@@ -126,79 +147,137 @@ internal static class VisualValueJson
                 writer.WriteString("kind", volume.Kind.ToString());
                 writer.WriteString("volumeId", volume.VolumeId);
                 writer.WriteString("volumeKind", volume.VolumeKind.ToString());
-                break;
+                return true;
 
+            default:
+                return false;
+        }
+    }
+
+    private static void WriteMaterialValue(Utf8JsonWriter writer, MaterialValue material)
+    {
+        writer.WriteNumber("absorption", material.Absorption);
+        writer.WriteNumber("alpha", material.Alpha);
+        writer.WriteNumber("anisotropy", material.Anisotropy);
+        writer.WritePropertyName("baseColor");
+        WriteValue(writer, material.BaseColor);
+        writer.WriteNumber("clearcoat", material.Clearcoat);
+        writer.WriteNumber("emissionStrength", material.EmissionStrength);
+        writer.WritePropertyName("emissionColor");
+        WriteValue(writer, material.EmissionColor);
+        writer.WriteString("kind", material.Kind.ToString());
+        writer.WriteString("materialId", material.MaterialId);
+        writer.WriteString("model", material.Model.ToString());
+        writer.WriteNumber("metallic", material.Metallic);
+        writer.WriteNumber("ior", material.Ior);
+        writer.WriteNumber("roughness", material.Roughness);
+        writer.WriteBoolean("thinWall", material.ThinWall);
+        writer.WriteNumber("transmission", material.Transmission);
+    }
+
+    private static bool WriteSceneGraphValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
+        switch (value)
+        {
             case EffectValue effect:
-                writer.WriteString("effectId", effect.EffectId);
-                writer.WriteString("kind", effect.Kind.ToString());
-                writer.WritePropertyName("parameters");
-                writer.WriteStartObject();
-                foreach (var parameter in effect.Parameters)
-                {
-                    writer.WritePropertyName(parameter.Key);
-                    WriteValue(writer, parameter.Value);
-                }
-
-                writer.WriteEndObject();
-                break;
+                WriteEffectValue(writer, effect);
+                return true;
 
             case SceneValue scene:
-                writer.WriteString("kind", scene.Kind.ToString());
-                writer.WritePropertyName("objectIds");
-                writer.WriteStartArray();
-                foreach (var objectId in scene.ObjectIds)
-                {
-                    writer.WriteStringValue(objectId);
-                }
-
-                writer.WriteEndArray();
-                writer.WriteString("sceneId", scene.SceneId);
-                break;
+                WriteSceneValue(writer, scene);
+                return true;
 
             case EmitterValue emitter:
-                writer.WritePropertyName("color");
-                WriteValue(writer, emitter.Color);
-                writer.WriteString("emitterId", emitter.EmitterId);
-                writer.WriteNumber("initialVelocityX", emitter.InitialVelocity.X);
-                writer.WriteNumber("initialVelocityY", emitter.InitialVelocity.Y);
-                writer.WriteNumber("initialVelocityZ", emitter.InitialVelocity.Z);
-                writer.WriteString("kind", emitter.Kind.ToString());
-                writer.WriteString("renderMode", emitter.RenderMode.ToString());
-                writer.WriteNumber("rate", emitter.Rate);
-                writer.WriteString("seed", emitter.Seed.ToString(
-                    System.Globalization.CultureInfo.InvariantCulture));
-                writer.WriteNumber("lifetimeSeconds", emitter.LifetimeSeconds);
-                if (emitter.SpriteAssetId is not null)
-                {
-                    writer.WriteString("spriteAssetId", emitter.SpriteAssetId);
-                }
-
-                break;
+                WriteEmitterValue(writer, emitter);
+                return true;
 
             case DecalValue decal:
-                writer.WritePropertyName("color");
-                WriteValue(writer, decal.Color);
-                writer.WriteString("decalId", decal.DecalId);
-                writer.WriteString("kind", decal.Kind.ToString());
-                writer.WriteString("projection", decal.Projection.ToString());
-                writer.WriteNumber("opacity", decal.Opacity);
-                writer.WriteNumber("sizeX", decal.Size.X);
-                writer.WriteNumber("sizeY", decal.Size.Y);
-                writer.WriteNumber("sizeZ", decal.Size.Z);
-                if (decal.ImageAssetId is not null)
-                {
-                    writer.WriteString("imageAssetId", decal.ImageAssetId);
-                }
+                WriteDecalValue(writer, decal);
+                return true;
 
-                break;
+            default:
+                return false;
+        }
+    }
 
+    private static void WriteEffectValue(Utf8JsonWriter writer, EffectValue effect)
+    {
+        writer.WriteString("effectId", effect.EffectId);
+        writer.WriteString("kind", effect.Kind.ToString());
+        writer.WritePropertyName("parameters");
+        writer.WriteStartObject();
+        foreach (var parameter in effect.Parameters)
+        {
+            writer.WritePropertyName(parameter.Key);
+            WriteValue(writer, parameter.Value);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteSceneValue(Utf8JsonWriter writer, SceneValue scene)
+    {
+        writer.WriteString("kind", scene.Kind.ToString());
+        writer.WritePropertyName("objectIds");
+        writer.WriteStartArray();
+        foreach (var objectId in scene.ObjectIds)
+        {
+            writer.WriteStringValue(objectId);
+        }
+
+        writer.WriteEndArray();
+        writer.WriteString("sceneId", scene.SceneId);
+    }
+
+    private static void WriteEmitterValue(Utf8JsonWriter writer, EmitterValue emitter)
+    {
+        writer.WritePropertyName("color");
+        WriteValue(writer, emitter.Color);
+        writer.WriteString("emitterId", emitter.EmitterId);
+        writer.WriteNumber("initialVelocityX", emitter.InitialVelocity.X);
+        writer.WriteNumber("initialVelocityY", emitter.InitialVelocity.Y);
+        writer.WriteNumber("initialVelocityZ", emitter.InitialVelocity.Z);
+        writer.WriteString("kind", emitter.Kind.ToString());
+        writer.WriteString("renderMode", emitter.RenderMode.ToString());
+        writer.WriteNumber("rate", emitter.Rate);
+        writer.WriteString(
+            "seed",
+            emitter.Seed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteNumber("lifetimeSeconds", emitter.LifetimeSeconds);
+        if (emitter.SpriteAssetId is not null)
+        {
+            writer.WriteString("spriteAssetId", emitter.SpriteAssetId);
+        }
+    }
+
+    private static void WriteDecalValue(Utf8JsonWriter writer, DecalValue decal)
+    {
+        writer.WritePropertyName("color");
+        WriteValue(writer, decal.Color);
+        writer.WriteString("decalId", decal.DecalId);
+        writer.WriteString("kind", decal.Kind.ToString());
+        writer.WriteString("projection", decal.Projection.ToString());
+        writer.WriteNumber("opacity", decal.Opacity);
+        writer.WriteNumber("sizeX", decal.Size.X);
+        writer.WriteNumber("sizeY", decal.Size.Y);
+        writer.WriteNumber("sizeZ", decal.Size.Z);
+        if (decal.ImageAssetId is not null)
+        {
+            writer.WriteString("imageAssetId", decal.ImageAssetId);
+        }
+    }
+
+    private static bool WriteTimingValuePayload(Utf8JsonWriter writer, VisualValue value)
+    {
+        switch (value)
+        {
             case FrameEffectValue frameEffect:
                 writer.WriteNumber("amount", frameEffect.Amount);
                 writer.WriteString("effectKind", frameEffect.EffectKind.ToString());
                 writer.WriteString("kind", frameEffect.Kind.ToString());
                 writer.WriteNumber("radius", frameEffect.Radius);
                 writer.WriteNumber("threshold", frameEffect.Threshold);
-                break;
+                return true;
 
             case FrameValue frame:
                 writer.WriteNumber("deltaSeconds", frame.DeltaSeconds);
@@ -206,13 +285,11 @@ internal static class VisualValueJson
                 writer.WriteNumber("framesPerSecond", frame.FramesPerSecond);
                 writer.WriteString("kind", frame.Kind.ToString());
                 writer.WriteNumber("timeSeconds", frame.TimeSeconds);
-                break;
+                return true;
 
             default:
-                throw new JsonException($"Unsupported visual value {value.GetType().Name}.");
+                return false;
         }
-
-        writer.WriteEndObject();
     }
 
     public static VisualValue ParseValue(JsonElement element)

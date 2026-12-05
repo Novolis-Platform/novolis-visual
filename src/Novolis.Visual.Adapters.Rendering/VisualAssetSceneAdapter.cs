@@ -412,16 +412,16 @@ public static class VisualAssetSceneAdapter
     private static Vector3 ToVector(IReadOnlyList<double> values) =>
         new((float)values[0], (float)values[1], (float)values[2]);
 
-    private static string SourceKey(VisualPortReference source) =>
+    internal static string SourceKey(VisualPortReference source) =>
         $"{source.NodeId}:{source.PortId.Value}";
 
-    private static Guid StableGuid(string value)
+    internal static Guid StableGuid(string value)
     {
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
         return new Guid(hash.AsSpan(0, 16));
     }
 
-    private static (Vector3 Minimum, Vector3 Maximum) Bounds(
+    internal static (Vector3 Minimum, Vector3 Maximum) Bounds(
         IReadOnlyList<EvaluatedMesh> meshes)
     {
         var minimum = new Vector3(float.PositiveInfinity);

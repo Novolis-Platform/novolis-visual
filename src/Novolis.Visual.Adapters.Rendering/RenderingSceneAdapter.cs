@@ -21,56 +21,12 @@ public static class RenderingSceneAdapter
         ArgumentNullException.ThrowIfNull(meshes);
         var effectiveOptions = options ?? RenderingAdapterOptions.Default;
         var effectiveLights = (lights ?? []).ToArray();
-        var inputs = meshes
-            .OrderBy(input => input.Mesh.SourceId)
-            .ThenBy(input => input.SourcePath, StringComparer.Ordinal)
-            .ToArray();
-        var conversions = inputs
-            .Select(input =>
-                RenderingMeshAdapter.Convert(
-                    input.Mesh,
-                    input.Material,
-                    effectiveOptions,
-                    input.SourcePath))
-            .ToArray();
-        var diagnostics = conversions
-            .SelectMany(conversion => conversion.Diagnostics)
-            .ToList();
-        var capabilities = new RenderingAdapterCapabilityBuilder();
-        foreach (var result in conversions.SelectMany(
-                     conversion => conversion.Capabilities.Results))
-        {
-            capabilities.Add(
-                result.Id,
-                result.Status,
-                result.Message,
-                result.Required);
-        }
-
+        var conversions = ConvertMeshes(meshes, effectiveOptions);
+        var diagnostics = CollectDiagnostics(conversions);
+        var capabilities = CollectCapabilities(conversions);
         var status = AggregateStatus(conversions.Select(conversion => conversion.Status));
-        Scene? scene = null;
-        if (conversions.All(conversion => conversion.Mesh is not null))
-        {
-            scene = new Scene(
-                conversions
-                    .Select(conversion => conversion.Mesh!)
-                    .ToArray(),
-                effectiveLights);
-        }
-        else
-        {
-            status = VisualCapabilityStatus.Unsupported;
-            diagnostics.Add(
-                RenderingAdapterDiagnostics.Error(
-                    "VRA401",
-                    "The rendering scene was not created because at least one mesh conversion is unusable.",
-                    "scene",
-                    RenderingAdapterContract.MeshInstanceCapability));
-        }
-
-        var fingerprint = RenderingAdapterFingerprint.ForScene(
-            conversions,
-            effectiveLights);
+        var scene = TryCreateScene(conversions, effectiveLights, ref status, diagnostics);
+        var fingerprint = RenderingAdapterFingerprint.ForScene(conversions, effectiveLights);
         return new RenderingSceneConversion(
             scene,
             conversions,
@@ -82,6 +38,68 @@ public static class RenderingSceneAdapter
                 "scene",
                 fingerprint,
                 status.ToString()));
+    }
+
+    private static RenderingMeshConversion[] ConvertMeshes(
+        IEnumerable<RenderingMeshInput> meshes,
+        RenderingAdapterOptions effectiveOptions) =>
+        meshes
+            .OrderBy(input => input.Mesh.SourceId)
+            .ThenBy(input => input.SourcePath, StringComparer.Ordinal)
+            .Select(input =>
+                RenderingMeshAdapter.Convert(
+                    input.Mesh,
+                    input.Material,
+                    effectiveOptions,
+                    input.SourcePath))
+            .ToArray();
+
+    private static List<VisualRenderingDiagnostic> CollectDiagnostics(
+        RenderingMeshConversion[] conversions) =>
+        conversions
+            .SelectMany(conversion => conversion.Diagnostics)
+            .ToList();
+
+    private static RenderingAdapterCapabilityBuilder CollectCapabilities(
+        RenderingMeshConversion[] conversions)
+    {
+        var capabilities = new RenderingAdapterCapabilityBuilder();
+        foreach (var result in conversions.SelectMany(
+                     conversion => conversion.Capabilities.Results))
+        {
+            capabilities.Add(
+                result.Id,
+                result.Status,
+                result.Message,
+                result.Required);
+        }
+
+        return capabilities;
+    }
+
+    private static Scene? TryCreateScene(
+        RenderingMeshConversion[] conversions,
+        LightDefinition[] effectiveLights,
+        ref VisualCapabilityStatus status,
+        List<VisualRenderingDiagnostic> diagnostics)
+    {
+        if (!conversions.All(conversion => conversion.Mesh is not null))
+        {
+            status = VisualCapabilityStatus.Unsupported;
+            diagnostics.Add(
+                RenderingAdapterDiagnostics.Error(
+                    "VRA401",
+                    "The rendering scene was not created because at least one mesh conversion is unusable.",
+                    "scene",
+                    RenderingAdapterContract.MeshInstanceCapability));
+            return null;
+        }
+
+        return new Scene(
+            conversions
+                .Select(conversion => conversion.Mesh!)
+                .ToArray(),
+            effectiveLights);
     }
 
     private static VisualCapabilityStatus AggregateStatus(

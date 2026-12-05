@@ -34,141 +34,16 @@ public static class VisualAssetSceneAdapter
         ArgumentNullException.ThrowIfNull(materials);
         ArgumentNullException.ThrowIfNull(fallbackMaterial);
 
-        var document = new SceneDocument
-        {
-            Name = asset.DisplayName,
-            Generator = "Novolis.Visual.Adapters.Rendering",
-        };
-        var materialSlots = BuildMaterialSlotMap(asset);
-        var nodeMaterials = new Dictionary<Guid, IMaterial>();
-        var nodePaths = new Dictionary<Guid, string>();
-        var diagnostics = new List<VisualRenderingDiagnostic>();
-        var geometryCount = 0;
-
-        foreach (var component in asset.Components.Where(component =>
-                     component.Kind == AssetComponentKind.Geometry))
-        {
-            var geometry = component.Geometry ??
-                           TryReadGeometry(asset, component) ??
-                           CreateFallbackGeometry(asset, component);
-            if (component.Geometry is null)
-            {
-                diagnostics.Add(
-                    RenderingAdapterDiagnostics.Warning(
-                        "VRA501",
-                        $"Component '{component.Id}' has no portable geometry definition; a box fallback was used.",
-                        $"assets/{asset.AssetId}/components/{component.Id}",
-                        "visual.asset.geometry.v1"));
-            }
-
-            var slotId = component.MaterialSlotId ??
-                         (materialSlots.TryGetValue(
-                              SourceKey(component.Source),
-                              out var componentSlot)
-                             ? componentSlot
-                             : null);
-            var material = slotId is not null &&
-                           asset.FindSlot(slotId) is { } slot &&
-                           materials.TryGetValue(slot.MaterialId, out var slotMaterial)
-                ? slotMaterial
-                : fallbackMaterial;
-
-            var specs = ExpandGeometry(
-                asset,
-                instance,
-                component,
-                geometry,
-                diagnostics);
-            foreach (var spec in specs)
-            {
-                var node = new MeshNode
-                {
-                    Id = StableGuid(
-                        $"{asset.AssetId}|{component.Id}|{spec.Suffix}"),
-                    Name = spec.Name,
-                    Primitive = spec.Primitive,
-                    Size =
-                    [
-                        (float)global::System.Math.Max(0.01, spec.Size.X),
-                        (float)global::System.Math.Max(0.01, spec.Size.Y),
-                        (float)global::System.Math.Max(0.01, spec.Size.Z),
-                    ],
-                    Segments = geometry.Segments,
-                    Transform = new SceneTransform
-                    {
-                        Position =
-                        [
-                            spec.Position.X,
-                            spec.Position.Y,
-                            spec.Position.Z,
-                        ],
-                        RotationDeg =
-                        [
-                            spec.Rotation.X,
-                            spec.Rotation.Y,
-                            spec.Rotation.Z,
-                        ],
-                    },
-                };
-                document.Nodes.Add(node);
-                nodeMaterials[node.Id] = material;
-                nodePaths[node.Id] =
-                    $"assets/{asset.AssetId}/components/{component.Id}/{spec.Suffix}";
-                geometryCount++;
-            }
-        }
-
-        if (geometryCount == 0)
-        {
-            var node = new MeshNode
-            {
-                Id = StableGuid($"{asset.AssetId}|fallback"),
-                Name = "Asset geometry",
-                Primitive = MeshPrimitiveKind.Box,
-                Size = [1, 1, 1],
-            };
-            document.Nodes.Add(node);
-            nodeMaterials[node.Id] = fallbackMaterial;
-            nodePaths[node.Id] = $"assets/{asset.AssetId}/fallback";
-            diagnostics.Add(
-                RenderingAdapterDiagnostics.Warning(
-                    "VRA502",
-                    "The asset has no geometry components; a neutral box was used.",
-                    $"assets/{asset.AssetId}",
-                    "visual.asset.geometry.v1"));
-        }
-
-        var evaluator = new SceneEvaluator();
-        evaluator.Bind(document);
-        var evaluatedMeshes = evaluator.Cache.EvaluatedMeshes;
-        var inputs = evaluatedMeshes.Select(
-            mesh =>
-                new RenderingMeshInput(
-                    mesh,
-                    nodeMaterials.TryGetValue(mesh.SourceId, out var material)
-                        ? material
-                        : fallbackMaterial,
-                    nodePaths.TryGetValue(mesh.SourceId, out var path)
-                        ? path
-                        : $"assets/{asset.AssetId}/geometry"));
-        var conversion = VisualRenderingAdapter.ConvertScene(
-            inputs,
-            lights ?? DefaultLights(),
+        return VisualAssetSceneBuilder.Build(
+            asset,
+            instance,
+            materials,
+            fallbackMaterial,
+            lights,
             options);
-        diagnostics.AddRange(conversion.Diagnostics);
-
-        var (minimum, maximum) = Bounds(evaluatedMeshes);
-        return new VisualAssetScenePreview(
-            conversion,
-            minimum,
-            maximum,
-            diagnostics.ToImmutableArray(),
-            AggregateStatus(
-                conversion.Status,
-                diagnostics));
     }
 
-    private static IReadOnlyDictionary<string, string> BuildMaterialSlotMap(
+    internal static IReadOnlyDictionary<string, string> BuildMaterialSlotMap(
         AssetRecipe asset) =>
         asset.Components
             .Where(component =>
@@ -184,7 +59,7 @@ public static class VisualAssetSceneAdapter
                     .First(),
                 StringComparer.Ordinal);
 
-    private static AssetGeometryDefinition? TryReadGeometry(
+    internal static AssetGeometryDefinition? TryReadGeometry(
         AssetRecipe asset,
         AssetComponent component)
     {
@@ -201,14 +76,14 @@ public static class VisualAssetSceneAdapter
             AssetGeometryPrimitive.Box);
     }
 
-    private static AssetGeometryDefinition CreateFallbackGeometry(
+    internal static AssetGeometryDefinition CreateFallbackGeometry(
         AssetRecipe asset,
         AssetComponent component) =>
         new(
             $"{asset.AssetId}.{component.Id}.fallback",
             AssetGeometryPrimitive.Box);
 
-    private static IEnumerable<GeometrySpec> ExpandGeometry(
+    internal static IEnumerable<GeometrySpec> ExpandGeometry(
         AssetRecipe asset,
         AssetInstance? instance,
         AssetComponent component,
@@ -253,16 +128,30 @@ public static class VisualAssetSceneAdapter
                 diagnostics);
         }
 
+        return BuildRepeatedGeometrySpecs(
+            geometry,
+            component,
+            size,
+            position,
+            rotation,
+            repeat,
+            count);
+    }
+
+    private static IEnumerable<GeometrySpec> BuildRepeatedGeometrySpecs(
+        AssetGeometryDefinition geometry,
+        AssetComponent component,
+        Vector3 size,
+        Vector3 position,
+        Vector3 rotation,
+        AssetGeometryRepeat? repeat,
+        int count)
+    {
         var primitive = ToModelingPrimitive(geometry.Primitive);
         var specs = new List<GeometrySpec>();
         for (var index = 0; index < count; index++)
         {
-            var repeated = RepeatTransform(
-                position,
-                rotation,
-                repeat,
-                index,
-                count);
+            var repeated = RepeatTransform(position, rotation, repeat, index, count);
             specs.Add(
                 new GeometrySpec(
                     $"{geometry.GeometryId}-{index:D3}",

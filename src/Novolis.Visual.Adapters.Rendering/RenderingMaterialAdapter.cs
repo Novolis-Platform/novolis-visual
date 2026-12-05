@@ -720,7 +720,7 @@ public static class RenderingMaterialAdapter
         float.IsFinite(layer.Scale) &&
         float.IsFinite(layer.Aux);
 
-    private static VisualCapabilityStatus ResolveTargetStatus(
+    internal static VisualCapabilityStatus ResolveTargetStatus(
         VisualCapabilitySupport target,
         string capability,
         string? sourcePath,
@@ -739,7 +739,7 @@ public static class RenderingMaterialAdapter
         return target.Status;
     }
 
-    private static bool TryConvertColor(
+    internal static bool TryConvertColor(
         ColorValue color,
         out Vector3 value,
         out string message)
@@ -783,7 +783,7 @@ public static class RenderingMaterialAdapter
     private static Vector3 ToVector(Novolis.Math.Geometry.Rgba32 color) =>
         new(color.R / 255f, color.G / 255f, color.B / 255f);
 
-    private static Novolis.Math.Geometry.Rgba32 ToRgba(ColorValue color) =>
+    internal static Novolis.Math.Geometry.Rgba32 ToRgba(ColorValue color) =>
         new(
             (byte)System.Math.Clamp(
                 (int)System.Math.Round(color.Red * 255d),

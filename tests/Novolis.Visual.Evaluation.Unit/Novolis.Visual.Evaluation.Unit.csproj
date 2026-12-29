@@ -10,5 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Novolis.Visual.Evaluation\Novolis.Visual.Evaluation.csproj" />
+    <ProjectReference Include="..\..\src\Novolis.Visual.Materials\Novolis.Visual.Materials.csproj" />
+    <ProjectReference Include="..\..\src\Novolis.AssetStudio.Authoring\Novolis.AssetStudio.Authoring.csproj" />
   </ItemGroup>
 </Project>

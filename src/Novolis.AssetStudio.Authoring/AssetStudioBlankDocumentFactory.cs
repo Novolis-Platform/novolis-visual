@@ -126,6 +126,38 @@ public static class AssetStudioBlankDocumentFactory
             1,
             outputId,
             "alpha");
+        AddScalar(
+            "sheen",
+            MaterialChannel.Sheen,
+            0,
+            0,
+            1,
+            outputId,
+            "sheen");
+        AddScalar(
+            "grain-mm",
+            MaterialChannel.GrainMm,
+            0,
+            0,
+            20,
+            outputId,
+            "grainMm");
+        AddScalar(
+            "relief-mm",
+            MaterialChannel.ReliefMm,
+            0,
+            0,
+            5,
+            outputId,
+            "reliefMm");
+        AddScalar(
+            "coat-thickness-mm",
+            MaterialChannel.CoatThicknessMm,
+            0,
+            0,
+            2,
+            outputId,
+            "coatThicknessMm");
 
         var materialContract = RequirePort(
             outputDescriptor,
@@ -147,7 +179,10 @@ public static class AssetStudioBlankDocumentFactory
             recipe,
             channels,
             parameters,
-            [new MaterialLayer("surface", "Surface", 0)]);
+            [
+                new MaterialLayer("stock", "Stock", 0, kind: MaterialLayerKind.Stock),
+                new MaterialLayer("coating", "Coating", 1, weight: 0, kind: MaterialLayerKind.Coating),
+            ]);
 
         void AddColor(
             string id,

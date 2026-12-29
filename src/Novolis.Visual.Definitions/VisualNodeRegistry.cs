@@ -385,6 +385,26 @@ public sealed class VisualNodeRegistry
                     scalar,
                     required: false),
                 new VisualPortDescriptor(
+                    new PortId("sheen"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("grainMm"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("reliefMm"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("coatThicknessMm"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
                     new PortId("material"),
                     PortDirection.Output,
                     material),

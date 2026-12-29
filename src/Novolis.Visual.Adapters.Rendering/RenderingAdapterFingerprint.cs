@@ -82,6 +82,11 @@ public static class RenderingAdapterFingerprint
         Append(builder, "anisotropy", material.Anisotropy);
         Append(builder, "alpha", material.Alpha);
         Append(builder, "thin-wall", material.ThinWall);
+        Append(builder, "sheen", material.Sheen);
+        Append(builder, "grain-mm", material.GrainMm);
+        Append(builder, "relief-mm", material.ReliefMm);
+        Append(builder, "coat-thickness-mm", material.CoatThicknessMm);
+        Append(builder, "surface", material.Surface ?? string.Empty);
         return Hash(builder);
     }
 

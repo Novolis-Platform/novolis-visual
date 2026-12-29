@@ -1,7 +1,9 @@
+using Novolis.Visual.Definitions;
+
 namespace Novolis.Visual.Materials;
 
 /// <summary>
-/// Authoring projection metadata for an ordered material layer.
+/// Ordered material layer. Weight, mute, and solo affect resolved output.
 /// </summary>
 public sealed record MaterialLayer
 {
@@ -11,7 +13,9 @@ public sealed record MaterialLayer
         int order,
         double weight = 1,
         bool muted = false,
-        bool solo = false)
+        bool solo = false,
+        MaterialLayerKind kind = MaterialLayerKind.Surface,
+        MaterialValue? finish = null)
     {
         Id = Required(id, nameof(id));
         Name = Required(name, nameof(name));
@@ -29,6 +33,8 @@ public sealed record MaterialLayer
         Weight = weight;
         Muted = muted;
         Solo = solo;
+        Kind = kind;
+        Finish = finish;
     }
 
     public string Id { get; }
@@ -42,6 +48,10 @@ public sealed record MaterialLayer
     public bool Muted { get; }
 
     public bool Solo { get; }
+
+    public MaterialLayerKind Kind { get; }
+
+    public MaterialValue? Finish { get; }
 
     private static string Required(string value, string name)
     {

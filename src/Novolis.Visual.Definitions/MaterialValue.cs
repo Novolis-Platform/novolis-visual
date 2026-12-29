@@ -19,7 +19,12 @@ public sealed record MaterialValue : VisualValue
         double clearcoat = 0,
         double anisotropy = 0,
         double alpha = 1,
-        bool thinWall = false)
+        bool thinWall = false,
+        double sheen = 0,
+        double grainMm = 0,
+        double reliefMm = 0,
+        double coatThicknessMm = 0,
+        string? surface = null)
     {
         MaterialId = VisualValueValidation.Required(materialId, nameof(materialId));
         ArgumentNullException.ThrowIfNull(baseColor);
@@ -42,6 +47,10 @@ public sealed record MaterialValue : VisualValue
         }
 
         ValidateRange(alpha, nameof(alpha));
+        ValidateRange(sheen, nameof(sheen));
+        ValidateNonNegative(grainMm, nameof(grainMm));
+        ValidateNonNegative(reliefMm, nameof(reliefMm));
+        ValidateNonNegative(coatThicknessMm, nameof(coatThicknessMm));
 
         Model = model;
         BaseColor = baseColor;
@@ -56,6 +65,11 @@ public sealed record MaterialValue : VisualValue
         Anisotropy = anisotropy;
         Alpha = alpha;
         ThinWall = thinWall;
+        Sheen = sheen;
+        GrainMm = grainMm;
+        ReliefMm = reliefMm;
+        CoatThicknessMm = coatThicknessMm;
+        Surface = string.IsNullOrWhiteSpace(surface) ? null : surface.Trim();
     }
 
     public string MaterialId { get; }
@@ -85,6 +99,16 @@ public sealed record MaterialValue : VisualValue
     public double Alpha { get; }
 
     public bool ThinWall { get; }
+
+    public double Sheen { get; }
+
+    public double GrainMm { get; }
+
+    public double ReliefMm { get; }
+
+    public double CoatThicknessMm { get; }
+
+    public string? Surface { get; }
 
     public override VisualValueKind Kind => VisualValueKind.Material;
 

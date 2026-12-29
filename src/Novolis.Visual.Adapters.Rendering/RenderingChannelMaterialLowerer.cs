@@ -312,7 +312,8 @@ internal static class RenderingChannelMaterialLowerer
         List<VisualRenderingDiagnostic> diagnostics)
     {
         if (material.Clearcoat > 0 ||
-            System.Math.Abs(material.Anisotropy) > 0)
+            System.Math.Abs(material.Anisotropy) > 0 ||
+            material.Sheen > 0)
         {
             status = status == VisualCapabilityStatus.Exact
                 ? VisualCapabilityStatus.Approximate
@@ -320,7 +321,22 @@ internal static class RenderingChannelMaterialLowerer
             diagnostics.Add(
                 RenderingAdapterDiagnostics.Warning(
                     "VRA253",
-                    "Clearcoat and anisotropy are approximated by the current material contracts.",
+                    "Clearcoat, sheen, and anisotropy are approximated by the current material contracts.",
+                    sourcePath,
+                    RenderingAdapterContract.MaterialAuthoringCapability));
+        }
+
+        if (material.GrainMm > 0 || material.ReliefMm > 0)
+        {
+            status = effectiveOptions.AllowBakedFallback
+                ? VisualCapabilityStatus.BakedFallback
+                : status == VisualCapabilityStatus.Exact
+                    ? VisualCapabilityStatus.Approximate
+                    : status;
+            diagnostics.Add(
+                RenderingAdapterDiagnostics.Warning(
+                    "VRA256",
+                    "Grain and relief require a bake or an approximate shading path; they are not silently replaced.",
                     sourcePath,
                     RenderingAdapterContract.MaterialAuthoringCapability));
         }

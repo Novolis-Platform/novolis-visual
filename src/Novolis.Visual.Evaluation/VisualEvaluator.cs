@@ -259,7 +259,11 @@ public static class VisualEvaluator
                 scalars.Absorption,
                 scalars.Clearcoat,
                 scalars.Anisotropy,
-                scalars.Alpha);
+                scalars.Alpha,
+                sheen: scalars.Sheen,
+                grainMm: scalars.GrainMm,
+                reliefMm: scalars.ReliefMm,
+                coatThicknessMm: scalars.CoatThicknessMm);
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -284,7 +288,11 @@ public static class VisualEvaluator
         double Absorption,
         double Clearcoat,
         double Anisotropy,
-        double Alpha);
+        double Alpha,
+        double Sheen,
+        double GrainMm,
+        double ReliefMm,
+        double CoatThicknessMm);
 
     private static MaterialScalars ReadMaterialScalars(
         IReadOnlyDictionary<string, VisualValue> inputs) =>
@@ -297,7 +305,11 @@ public static class VisualEvaluator
             Math.Max(0, ReadScalar(inputs, "absorption", 0)),
             ReadScalar(inputs, "clearcoat", 0),
             Math.Clamp(ReadScalar(inputs, "anisotropy", 0), -1, 1),
-            Math.Clamp(ReadScalar(inputs, "alpha", 1), 0, 1));
+            Math.Clamp(ReadScalar(inputs, "alpha", 1), 0, 1),
+            Math.Clamp(ReadScalar(inputs, "sheen", 0), 0, 1),
+            Math.Max(0, ReadScalar(inputs, "grainMm", 0)),
+            Math.Max(0, ReadScalar(inputs, "reliefMm", 0)),
+            Math.Max(0, ReadScalar(inputs, "coatThicknessMm", 0)));
 
     private static VisualMaterialModel ResolveMaterialModel(MaterialScalars scalars) =>
         scalars.Transmission > 0.001

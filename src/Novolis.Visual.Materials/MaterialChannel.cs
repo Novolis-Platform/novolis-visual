@@ -17,5 +17,10 @@ public enum MaterialChannel
     Absorption,
     Clearcoat,
     Anisotropy,
+    Sheen,
+    GrainMm,
+    ReliefMm,
+    CoatThicknessMm,
+    Surface,
     Material,
 }

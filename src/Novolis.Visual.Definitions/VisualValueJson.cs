@@ -171,6 +171,35 @@ internal static class VisualValueJson
         writer.WriteNumber("metallic", material.Metallic);
         writer.WriteNumber("ior", material.Ior);
         writer.WriteNumber("roughness", material.Roughness);
+        writer.WriteNumber("sheen", material.Sheen);
+        writer.WriteNumber("grainMm", material.GrainMm);
+        writer.WriteNumber("reliefMm", material.ReliefMm);
+        writer.WriteNumber("coatThicknessMm", material.CoatThicknessMm);
+        writer.WriteNumber("pattern", material.Pattern);
+        writer.WriteNumber("patternScaleMm", material.PatternScaleMm);
+        writer.WriteNumber("patternContrast", material.PatternContrast);
+        writer.WritePropertyName("patternColor");
+        WriteValue(writer, material.PatternColor);
+        if (material.AlbedoMap is { } albedoMap)
+        {
+            writer.WriteString("albedoMap", albedoMap);
+        }
+
+        if (material.BumpMap is { } bumpMap)
+        {
+            writer.WriteString("bumpMap", bumpMap);
+        }
+
+        if (material.NormalMap is { } normalMap)
+        {
+            writer.WriteString("normalMap", normalMap);
+        }
+
+        if (material.Surface is { } surface)
+        {
+            writer.WriteString("surface", surface);
+        }
+
         writer.WriteBoolean("thinWall", material.ThinWall);
         writer.WriteNumber("transmission", material.Transmission);
     }
@@ -353,7 +382,21 @@ internal static class VisualValueJson
                 Required(element, "clearcoat").GetDouble(),
                 Required(element, "anisotropy").GetDouble(),
                 Required(element, "alpha").GetDouble(),
-                Required(element, "thinWall").GetBoolean()),
+                Required(element, "thinWall").GetBoolean(),
+                OptionalDouble(element, "sheen"),
+                OptionalDouble(element, "grainMm"),
+                OptionalDouble(element, "reliefMm"),
+                OptionalDouble(element, "coatThicknessMm"),
+                OptionalString(element, "surface"),
+                OptionalDouble(element, "pattern"),
+                OptionalDouble(element, "patternScaleMm"),
+                OptionalDouble(element, "patternContrast"),
+                element.TryGetProperty("patternColor", out var patternColor)
+                    ? ParseColorValue(patternColor)
+                    : null,
+                OptionalString(element, "albedoMap"),
+                OptionalString(element, "bumpMap"),
+                OptionalString(element, "normalMap")),
             VisualValueKind.Light => new LightValue(
                 ParseEnum<LightKind>(Required(element, "lightKind"), "lightKind"),
                 ParseColorValue(Required(element, "color")),
@@ -582,6 +625,12 @@ internal static class VisualValueJson
         value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    private static double OptionalDouble(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number
+            ? value.GetDouble()
+            : 0;
 
     private static JsonElement Required(JsonElement element, string name)
     {

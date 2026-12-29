@@ -7,6 +7,11 @@ generation, and rendering adapters. It does not own AssetStudio
 implementation services, Avalonia,
 Silk.NET, a window, a GPU context, or a second scene hierarchy.
 
+Asset Studio is the parametric material and coating lab. `MaterialGraph` /
+`VisualRecipe` is the canonical look. Geometry, lights, cameras, and scene
+assembly belong on `Novolis.Modeling.Scene`, not in the Asset Studio product.
+See `novolis-governance/docs/scene-studio-boundaries.md`.
+
 ## Existing authorities
 
 - `Novolis.WorkflowEngine.Graph`, `.Flow`, `.Pipeline`, and `.FlowGraph` own

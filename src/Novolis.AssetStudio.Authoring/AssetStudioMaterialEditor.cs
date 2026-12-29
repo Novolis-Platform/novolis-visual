@@ -41,19 +41,20 @@ internal static class AssetStudioMaterialEditor
             parameter.IsAnimatable,
             parameter.IsInstanceEditable,
             parameter.Target);
-        return new MaterialGraph(
-            material.MaterialId,
-            material.DisplayName,
-            recipe,
-            material.Channels,
-            material.Parameters.Select(
-                candidate => candidate.Id == parameterId
-                    ? replacement
-                    : candidate),
-            material.Layers,
-            material.Tags,
-            material.ModuleVersion,
-            material.Dependencies);
+        return MaterialLookFinish.SyncLayers(
+            new MaterialGraph(
+                material.MaterialId,
+                material.DisplayName,
+                recipe,
+                material.Channels,
+                material.Parameters.Select(
+                    candidate => candidate.Id == parameterId
+                        ? replacement
+                        : candidate),
+                material.Layers,
+                material.Tags,
+                material.ModuleVersion,
+                material.Dependencies));
     }
 
     public static MaterialGraph SetChannel(

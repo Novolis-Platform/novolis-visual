@@ -198,6 +198,13 @@ public static class MaterialGraphSerializer
         writer.WriteNumber("order", layer.Order);
         writer.WriteBoolean("solo", layer.Solo);
         writer.WriteNumber("weight", layer.Weight);
+        writer.WriteString("kind", layer.Kind.ToString());
+        if (layer.Finish is { } finish)
+        {
+            writer.WritePropertyName("finish");
+            WriteRaw(writer, VisualRecipeSerializer.SerializeValue(finish));
+        }
+
         writer.WriteEndObject();
     }
 
@@ -279,13 +286,29 @@ public static class MaterialGraphSerializer
     {
         foreach (var element in array.EnumerateArray())
         {
+            var kind = MaterialLayerKind.Surface;
+            if (element.TryGetProperty("kind", out var kindElement) &&
+                kindElement.ValueKind == JsonValueKind.String &&
+                Enum.TryParse(kindElement.GetString(), ignoreCase: true, out MaterialLayerKind parsed))
+            {
+                kind = parsed;
+            }
+
+            MaterialValue? finish = null;
+            if (element.TryGetProperty("finish", out var finishElement))
+            {
+                finish = VisualRecipeSerializer.DeserializeValue(finishElement.GetRawText()) as MaterialValue;
+            }
+
             yield return new MaterialLayer(
                 RequiredString(element, "id"),
                 RequiredString(element, "name"),
                 Required(element, "order").GetInt32(),
                 Required(element, "weight").GetDouble(),
                 Required(element, "muted").GetBoolean(),
-                Required(element, "solo").GetBoolean());
+                Required(element, "solo").GetBoolean(),
+                kind,
+                finish);
         }
     }
 

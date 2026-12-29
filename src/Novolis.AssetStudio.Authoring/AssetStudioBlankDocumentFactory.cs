@@ -126,6 +126,87 @@ public static class AssetStudioBlankDocumentFactory
             1,
             outputId,
             "alpha");
+        AddScalar(
+            "sheen",
+            MaterialChannel.Sheen,
+            0,
+            0,
+            1,
+            outputId,
+            "sheen");
+        AddScalar(
+            "grain-mm",
+            MaterialChannel.GrainMm,
+            0,
+            0,
+            20,
+            outputId,
+            "grainMm");
+        AddScalar(
+            "relief-mm",
+            MaterialChannel.ReliefMm,
+            0,
+            0,
+            5,
+            outputId,
+            "reliefMm");
+        AddScalar(
+            "coat-thickness-mm",
+            MaterialChannel.CoatThicknessMm,
+            0,
+            0,
+            2,
+            outputId,
+            "coatThicknessMm");
+        AddScalar(
+            "pattern",
+            MaterialChannel.Pattern,
+            0,
+            0,
+            5,
+            outputId,
+            "pattern");
+        AddScalar(
+            "pattern-scale-mm",
+            MaterialChannel.PatternScaleMm,
+            0,
+            0,
+            40,
+            outputId,
+            "patternScaleMm");
+        AddScalar(
+            "pattern-contrast",
+            MaterialChannel.PatternContrast,
+            0,
+            0,
+            1,
+            outputId,
+            "patternContrast");
+        AddColor(
+            "pattern-color",
+            MaterialChannel.PatternColor,
+            new ColorValue(0.5, 0.5, 0.5),
+            VisualParameterControlKind.Color,
+            outputId,
+            "patternColor");
+        AddText(
+            "albedo-map",
+            MaterialChannel.AlbedoMap,
+            string.Empty,
+            outputId,
+            "albedoMap");
+        AddText(
+            "bump-map",
+            MaterialChannel.BumpMap,
+            string.Empty,
+            outputId,
+            "bumpMap");
+        AddText(
+            "normal-map",
+            MaterialChannel.NormalMap,
+            string.Empty,
+            outputId,
+            "normalMap");
 
         var materialContract = RequirePort(
             outputDescriptor,
@@ -147,7 +228,10 @@ public static class AssetStudioBlankDocumentFactory
             recipe,
             channels,
             parameters,
-            [new MaterialLayer("surface", "Surface", 0)]);
+            [
+                new MaterialLayer("stock", "Stock", 0, kind: MaterialLayerKind.Stock),
+                new MaterialLayer("coating", "Coating", 1, weight: 0, kind: MaterialLayerKind.Coating),
+            ]);
 
         void AddColor(
             string id,
@@ -186,7 +270,7 @@ public static class AssetStudioBlankDocumentFactory
                     new VisualParameterEditorMetadata(
                         control,
                         DisplayName(id),
-                        "Surface"),
+                        GroupFor(id)),
                     isInstanceEditable: true,
                     target: new MaterialParameterTarget(nodeId, "value")));
         }
@@ -230,10 +314,52 @@ public static class AssetStudioBlankDocumentFactory
                     new VisualParameterEditorMetadata(
                         VisualParameterControlKind.Slider,
                         DisplayName(id),
-                        "Surface",
+                        GroupFor(id),
                         minimum: minimum,
                         maximum: maximum,
                         step: 0.01),
+                    isInstanceEditable: true,
+                    target: new MaterialParameterTarget(nodeId, "value")));
+        }
+
+        void AddText(
+            string id,
+            MaterialChannel channel,
+            string value,
+            NodeId targetNode,
+            string targetPort)
+        {
+            var descriptor = RequireDescriptor(
+                registry,
+                VisualBuiltInNodeTypes.ConstantText);
+            var nodeId = StableNodeId(id);
+            var source = RequirePort(
+                descriptor,
+                "value",
+                PortDirection.Output);
+            var text = new TextValue(value);
+            nodes.Add(
+                VisualNode.Create(
+                    nodeId,
+                    descriptor.TypeId,
+                    descriptor.Version,
+                    [new KeyValuePair<string, VisualValue>("value", text)]));
+            AddConnection(nodeId, source, targetNode, targetPort);
+            channels.Add(
+                new MaterialChannelBinding(
+                    channel,
+                    new VisualPortReference(nodeId, source.Id),
+                    source.Contract));
+            parameters.Add(
+                new MaterialParameterDefinition(
+                    id,
+                    DisplayName(id),
+                    source.Contract,
+                    text,
+                    new VisualParameterEditorMetadata(
+                        VisualParameterControlKind.Text,
+                        DisplayName(id),
+                        GroupFor(id)),
                     isInstanceEditable: true,
                     target: new MaterialParameterTarget(nodeId, "value")));
         }
@@ -260,6 +386,17 @@ public static class AssetStudioBlankDocumentFactory
                     target.Contract));
         }
     }
+
+    private static string GroupFor(string id) =>
+        id switch
+        {
+            "base-color" => "Color",
+            "metallic" or "roughness" or "anisotropy" or "alpha" or "sheen" => "Surface",
+            "clearcoat" or "grain-mm" or "relief-mm" or "coat-thickness-mm" => "Finish",
+            "pattern" or "pattern-scale-mm" or "pattern-contrast" or "pattern-color"
+                or "albedo-map" or "bump-map" or "normal-map" => "Maps",
+            _ => "Optics",
+        };
 
     /// <summary>
     /// Creates a generic asset assembly with one editable geometry component

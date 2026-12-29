@@ -10,12 +10,22 @@ public static class MaterialChannelContract
     public static VisualTypeContract For(MaterialChannel channel) =>
         channel switch
         {
-            MaterialChannel.BaseColor or MaterialChannel.EmissionColor =>
+            MaterialChannel.BaseColor or
+            MaterialChannel.EmissionColor or
+            MaterialChannel.PatternColor =>
                 new VisualTypeContract(
                     VisualValueKind.Color,
                     VisualUnit.Unitless,
                     CoordinateSpace.None,
                     ColorSpace.LinearSrgb),
+            MaterialChannel.AlbedoMap or
+            MaterialChannel.BumpMap or
+            MaterialChannel.NormalMap =>
+                new VisualTypeContract(
+                    VisualValueKind.Text,
+                    VisualUnit.Unitless,
+                    CoordinateSpace.None,
+                    ColorSpace.None),
             MaterialChannel.Normal =>
                 new VisualTypeContract(
                     VisualValueKind.Vector,

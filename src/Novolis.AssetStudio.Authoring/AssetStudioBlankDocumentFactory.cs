@@ -391,6 +391,7 @@ public static class AssetStudioBlankDocumentFactory
         id switch
         {
             "base-color" => "Color",
+            "emission-color" or "emission-strength" => "Emission",
             "metallic" or "roughness" or "anisotropy" or "alpha" or "sheen" => "Surface",
             "clearcoat" or "grain-mm" or "relief-mm" or "coat-thickness-mm" => "Finish",
             "pattern" or "pattern-scale-mm" or "pattern-contrast" or "pattern-color"

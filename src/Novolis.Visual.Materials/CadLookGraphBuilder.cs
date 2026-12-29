@@ -58,14 +58,14 @@ internal static class CadLookGraphBuilder
         AddColor(
             "emission-color",
             "Emission color",
-            "Optics",
+            "Emission",
             MaterialChannel.EmissionColor,
             finish.EmissionColor,
             "emissionColor");
         AddScalar(
             "emission-strength",
             "Emission strength",
-            "Optics",
+            "Emission",
             MaterialChannel.EmissionStrength,
             finish.EmissionStrength,
             0,

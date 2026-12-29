@@ -24,7 +24,14 @@ public sealed record MaterialValue : VisualValue
         double grainMm = 0,
         double reliefMm = 0,
         double coatThicknessMm = 0,
-        string? surface = null)
+        string? surface = null,
+        double pattern = 0,
+        double patternScaleMm = 0,
+        double patternContrast = 0,
+        ColorValue? patternColor = null,
+        string? albedoMap = null,
+        string? bumpMap = null,
+        string? normalMap = null)
     {
         MaterialId = VisualValueValidation.Required(materialId, nameof(materialId));
         ArgumentNullException.ThrowIfNull(baseColor);
@@ -51,6 +58,14 @@ public sealed record MaterialValue : VisualValue
         ValidateNonNegative(grainMm, nameof(grainMm));
         ValidateNonNegative(reliefMm, nameof(reliefMm));
         ValidateNonNegative(coatThicknessMm, nameof(coatThicknessMm));
+        if (!double.IsFinite(pattern) || pattern is < 0 or > 5)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pattern));
+        }
+
+        ValidateNonNegative(patternScaleMm, nameof(patternScaleMm));
+        ValidateRange(patternContrast, nameof(patternContrast));
+        patternColor ??= new ColorValue(0.5, 0.5, 0.5);
 
         Model = model;
         BaseColor = baseColor;
@@ -70,6 +85,13 @@ public sealed record MaterialValue : VisualValue
         ReliefMm = reliefMm;
         CoatThicknessMm = coatThicknessMm;
         Surface = string.IsNullOrWhiteSpace(surface) ? null : surface.Trim();
+        Pattern = pattern;
+        PatternScaleMm = patternScaleMm;
+        PatternContrast = patternContrast;
+        PatternColor = patternColor;
+        AlbedoMap = NormalizeMap(albedoMap);
+        BumpMap = NormalizeMap(bumpMap);
+        NormalMap = NormalizeMap(normalMap);
     }
 
     public string MaterialId { get; }
@@ -110,6 +132,20 @@ public sealed record MaterialValue : VisualValue
 
     public string? Surface { get; }
 
+    public double Pattern { get; }
+
+    public double PatternScaleMm { get; }
+
+    public double PatternContrast { get; }
+
+    public ColorValue PatternColor { get; }
+
+    public string? AlbedoMap { get; }
+
+    public string? BumpMap { get; }
+
+    public string? NormalMap { get; }
+
     public override VisualValueKind Kind => VisualValueKind.Material;
 
     public override VisualTypeContract Contract => new(
@@ -117,6 +153,9 @@ public sealed record MaterialValue : VisualValue
         VisualUnit.Unitless,
         CoordinateSpace.None,
         ColorSpace.None);
+
+    private static string? NormalizeMap(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : path.Trim();
 
     private static void ValidateRange(double value, string name)
     {

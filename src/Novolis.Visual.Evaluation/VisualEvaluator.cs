@@ -200,7 +200,8 @@ public static class VisualEvaluator
 
         if (node.Operation is "constant.scalar"
             or "constant.color"
-            or "constant.vector")
+            or "constant.vector"
+            or "constant.text")
         {
             diagnostics.Add(new(
                 VisualDiagnosticSeverity.Error,
@@ -241,6 +242,10 @@ public static class VisualEvaluator
             inputs,
             "emissionColor",
             new ColorValue(0, 0, 0));
+        var patternColor = ReadColor(
+            inputs,
+            "patternColor",
+            new ColorValue(0.5, 0.5, 0.5));
         var scalars = ReadMaterialScalars(inputs);
         var model = ResolveMaterialModel(scalars);
 
@@ -263,7 +268,14 @@ public static class VisualEvaluator
                 sheen: scalars.Sheen,
                 grainMm: scalars.GrainMm,
                 reliefMm: scalars.ReliefMm,
-                coatThicknessMm: scalars.CoatThicknessMm);
+                coatThicknessMm: scalars.CoatThicknessMm,
+                pattern: scalars.Pattern,
+                patternScaleMm: scalars.PatternScaleMm,
+                patternContrast: scalars.PatternContrast,
+                patternColor: patternColor,
+                albedoMap: ReadText(inputs, "albedoMap"),
+                bumpMap: ReadText(inputs, "bumpMap"),
+                normalMap: ReadText(inputs, "normalMap"));
         }
         catch (ArgumentOutOfRangeException exception)
         {
@@ -292,7 +304,10 @@ public static class VisualEvaluator
         double Sheen,
         double GrainMm,
         double ReliefMm,
-        double CoatThicknessMm);
+        double CoatThicknessMm,
+        double Pattern,
+        double PatternScaleMm,
+        double PatternContrast);
 
     private static MaterialScalars ReadMaterialScalars(
         IReadOnlyDictionary<string, VisualValue> inputs) =>
@@ -309,7 +324,10 @@ public static class VisualEvaluator
             Math.Clamp(ReadScalar(inputs, "sheen", 0), 0, 1),
             Math.Max(0, ReadScalar(inputs, "grainMm", 0)),
             Math.Max(0, ReadScalar(inputs, "reliefMm", 0)),
-            Math.Max(0, ReadScalar(inputs, "coatThicknessMm", 0)));
+            Math.Max(0, ReadScalar(inputs, "coatThicknessMm", 0)),
+            Math.Clamp(ReadScalar(inputs, "pattern", 0), 0, 5),
+            Math.Max(0, ReadScalar(inputs, "patternScaleMm", 0)),
+            Math.Clamp(ReadScalar(inputs, "patternContrast", 0), 0, 1));
 
     private static VisualMaterialModel ResolveMaterialModel(MaterialScalars scalars) =>
         scalars.Transmission > 0.001
@@ -472,6 +490,13 @@ public static class VisualEvaluator
         inputs.TryGetValue(name, out var value) && value is ScalarValue scalar
             ? scalar.Value
             : fallback;
+
+    private static string? ReadText(
+        IReadOnlyDictionary<string, VisualValue> inputs,
+        string name) =>
+        inputs.TryGetValue(name, out var value) && value is TextValue text
+            ? text.Value
+            : null;
 
     private static ColorValue ReadColor(
         IReadOnlyDictionary<string, VisualValue> inputs,

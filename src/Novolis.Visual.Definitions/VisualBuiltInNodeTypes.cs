@@ -9,6 +9,8 @@ public static class VisualBuiltInNodeTypes
 
     public const string ConstantColor = "novolis.visual.constant.color";
 
+    public const string ConstantText = "novolis.visual.constant.text";
+
     public const string ConstantVector = "novolis.visual.constant.vector";
 
     public const string ConstantMaterial = "novolis.visual.constant.material";

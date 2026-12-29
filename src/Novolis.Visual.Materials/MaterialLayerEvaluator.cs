@@ -76,7 +76,14 @@ public static class MaterialLayerEvaluator
                 current.GrainMm,
                 current.ReliefMm,
                 current.CoatThicknessMm,
-                current.Surface),
+                current.Surface,
+                current.Pattern,
+                current.PatternScaleMm,
+                current.PatternContrast,
+                current.PatternColor,
+                current.AlbedoMap,
+                current.BumpMap,
+                current.NormalMap),
             _ => new MaterialValue(
                 current.MaterialId,
                 current.Model,
@@ -96,7 +103,14 @@ public static class MaterialLayerEvaluator
                 finish.GrainMm > 0 ? finish.GrainMm : current.GrainMm,
                 finish.ReliefMm > 0 ? finish.ReliefMm : current.ReliefMm,
                 Math.Max(current.CoatThicknessMm, finish.CoatThicknessMm * weight),
-                finish.Surface ?? current.Surface),
+                finish.Surface ?? current.Surface,
+                finish.Pattern > 0 ? finish.Pattern : current.Pattern,
+                finish.PatternScaleMm > 0 ? finish.PatternScaleMm : current.PatternScaleMm,
+                finish.PatternContrast > 0 ? finish.PatternContrast : current.PatternContrast,
+                finish.Pattern > 0 ? finish.PatternColor : current.PatternColor,
+                finish.AlbedoMap ?? current.AlbedoMap,
+                finish.BumpMap ?? current.BumpMap,
+                finish.NormalMap ?? current.NormalMap),
         };
     }
 

@@ -105,6 +105,10 @@ public sealed class VisualNodeRegistry
                         isExposed: true),
                 ]),
             ConstantDescriptor(
+                VisualBuiltInNodeTypes.ConstantText,
+                "Text constant",
+                new TextValue(string.Empty)),
+            ConstantDescriptor(
                 VisualBuiltInNodeTypes.ConstantVector,
                 "Vector constant",
                 VectorValue.Create3(0, 0, 0)),
@@ -317,6 +321,11 @@ public sealed class VisualNodeRegistry
             VisualUnit.Unitless,
             CoordinateSpace.None,
             ColorSpace.LinearSrgb);
+        var text = new VisualTypeContract(
+            VisualValueKind.Text,
+            VisualUnit.Unitless,
+            CoordinateSpace.None,
+            ColorSpace.None);
         var material = new VisualTypeContract(
             VisualValueKind.Material,
             VisualUnit.Unitless,
@@ -403,6 +412,41 @@ public sealed class VisualNodeRegistry
                     new PortId("coatThicknessMm"),
                     PortDirection.Input,
                     scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("pattern"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("patternScaleMm"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("patternContrast"),
+                    PortDirection.Input,
+                    scalar,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("patternColor"),
+                    PortDirection.Input,
+                    color,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("albedoMap"),
+                    PortDirection.Input,
+                    text,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("bumpMap"),
+                    PortDirection.Input,
+                    text,
+                    required: false),
+                new VisualPortDescriptor(
+                    new PortId("normalMap"),
+                    PortDirection.Input,
+                    text,
                     required: false),
                 new VisualPortDescriptor(
                     new PortId("material"),

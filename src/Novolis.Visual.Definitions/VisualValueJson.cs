@@ -175,6 +175,26 @@ internal static class VisualValueJson
         writer.WriteNumber("grainMm", material.GrainMm);
         writer.WriteNumber("reliefMm", material.ReliefMm);
         writer.WriteNumber("coatThicknessMm", material.CoatThicknessMm);
+        writer.WriteNumber("pattern", material.Pattern);
+        writer.WriteNumber("patternScaleMm", material.PatternScaleMm);
+        writer.WriteNumber("patternContrast", material.PatternContrast);
+        writer.WritePropertyName("patternColor");
+        WriteValue(writer, material.PatternColor);
+        if (material.AlbedoMap is { } albedoMap)
+        {
+            writer.WriteString("albedoMap", albedoMap);
+        }
+
+        if (material.BumpMap is { } bumpMap)
+        {
+            writer.WriteString("bumpMap", bumpMap);
+        }
+
+        if (material.NormalMap is { } normalMap)
+        {
+            writer.WriteString("normalMap", normalMap);
+        }
+
         if (material.Surface is { } surface)
         {
             writer.WriteString("surface", surface);
@@ -367,7 +387,16 @@ internal static class VisualValueJson
                 OptionalDouble(element, "grainMm"),
                 OptionalDouble(element, "reliefMm"),
                 OptionalDouble(element, "coatThicknessMm"),
-                OptionalString(element, "surface")),
+                OptionalString(element, "surface"),
+                OptionalDouble(element, "pattern"),
+                OptionalDouble(element, "patternScaleMm"),
+                OptionalDouble(element, "patternContrast"),
+                element.TryGetProperty("patternColor", out var patternColor)
+                    ? ParseColorValue(patternColor)
+                    : null,
+                OptionalString(element, "albedoMap"),
+                OptionalString(element, "bumpMap"),
+                OptionalString(element, "normalMap")),
             VisualValueKind.Light => new LightValue(
                 ParseEnum<LightKind>(Required(element, "lightKind"), "lightKind"),
                 ParseColorValue(Required(element, "color")),

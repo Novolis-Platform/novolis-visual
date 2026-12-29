@@ -21,6 +21,13 @@ public enum MaterialChannel
     GrainMm,
     ReliefMm,
     CoatThicknessMm,
+    Pattern,
+    PatternScaleMm,
+    PatternContrast,
+    PatternColor,
+    AlbedoMap,
+    BumpMap,
+    NormalMap,
     Surface,
     Material,
 }
